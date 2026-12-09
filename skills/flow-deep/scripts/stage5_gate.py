@@ -16,24 +16,11 @@ import tempfile
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_stage5 as verifier
-
-
-def git_path(repo, flag):
-    data = verifier.git(str(repo), "rev-parse", flag)
-    if data is None:
-        raise ValueError("需要有 Git 元数据的工作目录")
-    return (repo / os.fsdecode(data).rstrip("\n")).resolve()
+from verify_stage5 import git_path
 
 
 def connect(repo, create=False):
-    directory = git_path(repo, "--git-common-dir") / "flowkit"
-    path = directory / "stage5.sqlite3"
-    if not create and not path.is_file():
-        return None
-    if create:
-        directory.mkdir(mode=0o700, exist_ok=True)
-    db = sqlite3.connect(path, timeout=15)
-    db.row_factory = sqlite3.Row
+    db = verifier.open_run_store(repo, create=create)
     if create:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS tasks (
@@ -89,7 +76,12 @@ def bind(db, args, repo):
             "max_attempts": args.max_attempts, "repo": str(repo), "environment": args.env}
 
 
-def inspection(task, record):
+def task_actions(db, task):
+    scope = {"runId": task["run_id"], "environment": task["environment"]}
+    return verifier.journal_actions(task["repo"], scope, db=db)
+
+
+def inspection(task, record, actions):
     plan = Path(task["plan"])
     _, text = verifier.find_contract(plan)
     if not text:
@@ -106,6 +98,9 @@ def inspection(task, record):
     if (current["snapshot"] == "no-git" or record.get("contract_revision") != current["contractRevision"]
             or not verifier.same_scope(scope, current)):
         return None, [], "当前契约、代码或环境与最近一次复验不符"
+    if (latest.get("journal_versions", {}) != verifier.journal_versions(actions)
+            or (actions and latest.get("worktree") != task["repo"])):
+        return None, [], "运行存储已变化或工作树不符，请对当前工作树重新运行 Stage 5"
     return latest, checks, ""
 
 
@@ -117,7 +112,7 @@ def human_request(task, run, item):
 
 def approval(db, task, args):
     record = verifier.load_record(Path(task["plan"]) / "acceptance.json")
-    run, checks, note = inspection(task, record)
+    run, checks, note = inspection(task, record, task_actions(db, task))
     if not run:
         raise ValueError(note)
     item = next((c for c in checks if c["id"] == args.item and c["mode"] == "human" and c["required"]), None)
@@ -142,7 +137,25 @@ def approval(db, task, args):
     return {"approved": item["id"], "acceptor": item["acceptor"], "check_id": run["check_id"]}
 
 
-def policy_inputs(db, task, run, checks, attempts):
+def accepted_receipt(task, run, item, related, ref):
+    action = verifier.matching_action(item, run["scope"], task["repo"], related)
+    if not action or not action["receipt"] or not ref:
+        return False
+    try:
+        with (Path(task["plan"]).parent / ref).open(encoding="utf-8") as log:
+            archived = json.load(log)
+    except (OSError, ValueError):
+        return False
+    receipt = action["receipt"]
+    return (archived == action and receipt["operationId"] == item["operation_id"]
+            and receipt["status"] == "pass" and bool(receipt["reference"])
+            and any(obs.get("checkId") == item["id"] and obs.get("operationId") == receipt["operationId"]
+                    and obs.get("receiptReference") == receipt["reference"] and obs.get("reference") == ref
+                    and obs.get("journalRevision") == action["revision"] and obs.get("outcome") == "pass"
+                    and verifier.same_scope(obs, run["scope"]) for obs in run["evidence"]))
+
+
+def policy_inputs(db, task, run, checks, attempts, actions):
     flags = dict(cancelled=bool(task["cancelled"]), unknown_side_effect=False, required_checks_passed=False,
                  waiting_for_input=False, attempts=attempts, max_attempts=task["budget"], has_safe_repair=False)
     failures = []
@@ -169,7 +182,9 @@ def policy_inputs(db, task, run, checks, attempts):
         detail = run["details"][cid]
         ref = detail.get("reference")
         has_log = bool(ref and (Path(task["plan"]).parent / ref).is_file())
-        passed.append(statuses.get(cid) == "pass" and has_log)
+        related = verifier.related_actions(item, actions)
+        proof = has_log and (not related or accepted_receipt(task, run, item, related, ref))
+        passed.append(statuses.get(cid) == "pass" and proof)
         if item["mode"] == "external" and (statuses.get(cid) == "missing" or not has_log):
             missing.add(cid)
         if statuses.get(cid) == "fail" and item["mode"] == "command" and has_log:
@@ -179,19 +194,27 @@ def policy_inputs(db, task, run, checks, attempts):
     waits = set(run.get("waiting_for", old_waits))
     flags.update(required_checks_passed=bool(passed) and all(passed),
                  waiting_for_input=bool(missing & waits),
-                 has_safe_repair=bool(failures))
+                 has_safe_repair=bool(failures) and not verifier.failed_required_write(
+                     checks, run["scope"], task["repo"], actions))
     return flags, failures
 
 
 def decide(db, task, entry):
     record = verifier.load_record(Path(task["plan"]) / "acceptance.json")
-    run, checks, note = inspection(task, record)
+    actions = task_actions(db, task)
+    run, checks, note = inspection(task, record, actions)
     rid = task["run_id"]
     attempts = db.execute("SELECT count(*) FROM grants WHERE run_id=?", (rid,)).fetchone()[0]
     check_id = run["check_id"] if run else None
-    flags, failures = policy_inputs(db, task, run, checks, attempts)
+    flags, failures = policy_inputs(db, task, run, checks, attempts, actions)
     scope = {"runId": rid, "environment": task["environment"]}
-    flags["unknown_side_effect"] |= bool(verifier.unfinished_writes(record, scope))
+    resolved = {a["op_id"] for a in actions if a["receipt"] is not None}
+    flags["unknown_side_effect"] |= bool(verifier.unfinished_writes(record, scope) - resolved)
+    journal_pending = [a["op_id"] for a in actions if a["receipt"] is None]
+    flags["unknown_side_effect"] |= bool(journal_pending)
+    if journal_pending:
+        note = "写入结果未知，使用 run_store.py recover 只查本单"
+
     decision = verifier.decide(flags)
     if flags["cancelled"]:
         db.execute("UPDATE tasks SET cancelled=1 WHERE run_id=?", (rid,))
@@ -210,6 +233,8 @@ def decide(db, task, entry):
             return original
     output = dict(decision, owner=task["owner"], run_id=rid, check_id=check_id, should_dispatch=False,
                   attempts_used=attempts, max_attempts=task["budget"], failures=failures)
+    if journal_pending:
+        output["unresolved_writes"] = sorted(journal_pending)
     if note:
         output["note"] = note
     if entry == task["owner"] and decision["action"] == "continue":
@@ -275,6 +300,9 @@ def execute(args):
                         "should_dispatch": False, "last_owner_result": json.loads(task["last_result"] or "null")}
             raise ValueError("本次任务的宿主入口已关闭")
         if args.command == "close":
+            actions = task_actions(db, task)
+            if any(a["receipt"] is None for a in actions):
+                raise ValueError("写入结果未知，关闭前请用 run_store.py recover 只查本单")
             db.execute("UPDATE tasks SET closed=1 WHERE run_id=?", (args.run_id,))
             return {"run_id": args.run_id, "closed": True}
         if args.command in ("approve", "challenge"):

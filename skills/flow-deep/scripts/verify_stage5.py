@@ -6,17 +6,24 @@ verdict 将模型原判与同次程序判定并排记录。各子命令的参数
 外部命令须为契约中已授权的只读查询。影子结果供对照，宿主沿用原退出路径。
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import socket
 import subprocess
+import sqlite3
 import sys
 import tempfile
 import time
 import uuid
+
+# Isolated Python does not include the entry script's directory on its import path.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 SCHEMA = "flow-deep.acceptance/2"
 HEAD = ["编号", "成功标准", "类型", "必验", "检查内容", "验收人"]
@@ -196,6 +203,25 @@ def git(repo, *args):
     return r.stdout if r.returncode == 0 else None
 
 
+def git_path(repo, flag):
+    data = git(str(repo), "rev-parse", flag)
+    if data is None:
+        raise ValueError("需要有 Git 元数据的工作目录")
+    return (repo / os.fsdecode(data).rstrip("\n")).resolve()
+
+
+def open_run_store(repo, create=False):
+    directory = git_path(repo, "--git-common-dir") / "flowkit"
+    path = directory / "stage5.sqlite3"
+    if not create and not path.is_file():
+        return None
+    if create:
+        directory.mkdir(mode=0o700, exist_ok=True)
+    db = sqlite3.connect(path, timeout=15)
+    db.row_factory = sqlite3.Row
+    return db
+
+
 def snapshot(repo, exclude=None):
     """受检内容的指纹：HEAD 加上工作区里所有会影响的改动（已跟踪文件的改动 + 未跟踪文件的内容）。
     不在 git 仓库里时记 no-git——这时无法绑定受检内容，结论里会提示。"""
@@ -297,6 +323,85 @@ def run_command(cmd, cwd, timeout):
         code, stdout, stderr, timed_out = None, exc.stdout or b"", exc.stderr or b"", True
     return {"exit_code": code, "stdout": stdout.decode("utf-8", "replace"), "stderr": stderr.decode("utf-8", "replace"),
             "timed_out": timed_out, "duration_ms": round((time.monotonic() - start) * 1000)}
+
+
+def journal_actions(repo, scope, db=None):
+    """Read this run and environment across worktrees, including writes under an older contract."""
+    if scope.get("snapshot") == "no-git":
+        return []
+    if db is None:
+        connection = open_run_store(Path(repo).resolve())
+        if connection is None:
+            return []
+        with contextlib.closing(connection):
+            return journal_actions(repo, scope, db=connection)
+    from run_journal import actions_for_run
+    return [action for action in actions_for_run(db, scope["runId"])
+            if action["scope"]["environment"] == scope["environment"]]
+
+
+def journal_versions(actions):
+    return {a["op_id"]: a["revision"] for a in actions}
+
+
+def require_journal_current(repo, scope, actions):
+    current = journal_actions(repo, scope)
+    if journal_versions(current) != journal_versions(actions):
+        if any(a["receipt"] is None for a in current):
+            raise ValueError("取证期间登记了未决写入，请用 run_store.py recover 只查本单")
+        raise ValueError("取证期间运行存储已变化，请重新运行 Stage 5")
+
+
+def worktree_for_checks(repo, actions):
+    if actions:
+        return str(git_path(Path(repo).resolve(), "--show-toplevel"))
+    return None
+
+
+def related_actions(check, actions):
+    if check["mode"] != "external":
+        return []
+    return [a for a in actions if a["op_id"] == check["operation_id"] or a["item_id"] == check["id"]]
+
+
+def matching_action(check, scope, worktree, related):
+    return next((a for a in related if a["item_id"] == check["id"] and a["op_id"] == check["operation_id"]
+                 and a["worktree"] == worktree and same_scope(a["scope"], scope)), None)
+
+
+def failed_required_write(checks, scope, worktree, actions):
+    for check in checks:
+        if check["required"] and check["mode"] == "external":
+            action = matching_action(check, scope, worktree, actions)
+            if action and action["receipt"] and action["receipt"]["status"] == "fail":
+                return True
+    return False
+
+
+def collect(check, scope, args, check_id, actions, worktree):
+    require_journal_current(args.repo, scope, actions)
+    related = related_actions(check, actions)
+    if not related:
+        return observe(check, scope, args.repo, args.plan, check_id, args.timeout)
+    source = matching_action(check, scope, worktree, related)
+    record = dict(scope, checkId=check["id"], source="external", recordedAt=now(), exitCode=None,
+                  timedOut=False, durationMs=0, reference=None, outcome="missing")
+    if not source or not source["receipt"]:
+        return record, "运行存储缺少与本单、检查项、工作树及当前验收范围一致的回执"
+    receipt = source["receipt"]
+    if (receipt["operationId"] != check["operation_id"] or receipt["status"] not in ("pass", "fail")
+            or not receipt["reference"]):
+        return record, "运行存储中的回执未核实本单"
+    directory = Path(args.plan) / "evidence"
+    directory.mkdir(exist_ok=True)
+    path = directory / ("%s-%s.log" % (check_id, check["id"]))
+    with path.open("x", encoding="utf-8") as log:
+        json.dump(source, log, ensure_ascii=False, sort_keys=True)
+        log.write("\n")
+    record.update(outcome=receipt["status"], operationId=receipt["operationId"],
+                  receiptReference=receipt["reference"], journalRevision=source["revision"],
+                  reference=os.path.relpath(path, Path(args.plan).resolve().parent))
+    return record, "已保存的本单回执：" + receipt["reference"]
 
 
 def observe(check, scope, repo, plan_dir, check_id, timeout):
@@ -424,7 +529,10 @@ def baseline_trend(baseline, cid, status):
 
 
 def baseline(args, record, scope, checks):
-    if unfinished_writes(record, scope):
+    actions = journal_actions(args.repo, scope)
+    if any(a["receipt"] is None for a in actions):
+        raise ValueError("写入结果未知，先用 run_store.py recover 只查本单")
+    if unfinished_writes(record, scope) - {a["op_id"] for a in actions}:
         raise ValueError("有尚未核实的写入，先运行 run 只读查单")
     existing = current_baseline(record, scope)
     if existing:
@@ -432,6 +540,7 @@ def baseline(args, record, scope, checks):
         return 0 if existing.get("complete", True) else 1
     check_id = uuid.uuid4().hex
     results = {}
+    worktree = worktree_for_checks(args.repo, actions)
     pending = set()
     for c in sorted(checks, key=lambda item: item["mode"] != "external"):
         if c["mode"] == "human":
@@ -439,13 +548,14 @@ def baseline(args, record, scope, checks):
         if pending:
             results[c["id"]] = {"status": "missing", "note": "发现结果未知的写入，跳过其余基线检查"}
             continue
-        observation, note = observe(c, scope, args.repo, args.plan, check_id, args.timeout)
+        observation, note = collect(c, scope, args, check_id, actions, worktree)
         status = evaluate([c], scope, [observation])[0]["status"]
         results[c["id"]] = {"status": status, "note": note, "evidence": observation}
         if (c["mode"] == "external" and observation.get("operationId") == c["operation_id"]
                 and observation["outcome"] == "unknown"):
             pending.add(c["operation_id"])
         print("  %s %s  %s  %s" % (c["id"], c["mode"], status, note))
+    require_journal_current(args.repo, scope, actions)
     if not still_current(args, scope):
         if not pending:
             raise ValueError("基线检查中受检内容或契约发生变化，请重新取证")
@@ -518,6 +628,11 @@ def run_checks(args, record, scope, checks):
         raise ValueError("--waiting-for 只能指定契约中的必验人工或外部回执项")
     pending = unfinished_writes(record, scope)
     pending.update(external[cid]["operation_id"] for cid in args.unknown_write)
+    actions = journal_actions(args.repo, scope)
+    worktree = worktree_for_checks(args.repo, actions)
+    pending.difference_update(a["op_id"] for a in actions if a["receipt"] is not None)
+    durable_pending = {a["op_id"] for a in actions if a["receipt"] is None}
+    pending.update(durable_pending)
     only_reconcile = bool(pending)
     observations = []
     details = {c["id"]: {"reference": None, "exit_code": None, "note": ""} for c in checks}
@@ -528,12 +643,15 @@ def run_checks(args, record, scope, checks):
         if args.cancelled:
             details[cid]["note"] = "任务已取消"
             continue
+        if durable_pending:
+            details[cid]["note"] = "写入结果未知，用 run_store.py recover 只查本单"
+            continue
         if c["mode"] == "human":
             continue
         if (only_reconcile or pending) and not (c["mode"] == "external" and c["operation_id"] in pending):
             details[cid]["note"] = "本轮只查未决操作的回执"
             continue
-        obs, note = observe(c, scope, args.repo, args.plan, check_id, args.timeout)
+        obs, note = collect(c, scope, args, check_id, actions, worktree)
         observations.append(obs)
         details[cid] = {"reference": obs["reference"], "exit_code": obs["exitCode"], "timed_out": obs["timedOut"],
                         "duration_ms": obs["durationMs"], "note": note}
@@ -546,6 +664,7 @@ def run_checks(args, record, scope, checks):
     confirms = {x["checkId"]: x for x in record["confirmations"]
                 if scope["snapshot"] != "no-git" and not x.get("expired") and same_scope(x, scope)}
     usable = observations
+    require_journal_current(args.repo, scope, actions)
     if not still_current(args, scope):
         confirms, usable = {}, []
         for detail in details.values():
@@ -570,7 +689,7 @@ def run_checks(args, record, scope, checks):
     repair = [r["id"] for r in rows if r["required"] and r["mode"] == "command" and r["status"] == "fail"]
     flags = {"cancelled": args.cancelled, "unknown_side_effect": bool(pending), "required_checks_passed": not unmet,
              "waiting_for_input": bool(waiting), "attempts": args.attempts, "max_attempts": args.max_attempts,
-             "has_safe_repair": bool(repair)}
+             "has_safe_repair": bool(repair) and not failed_required_write(checks, scope, worktree, actions)}
     decision = decide(flags)
     reasons = {"missing-input": waiting, "repair-failed-check": repair}
     if decision["reason"] == "reconcile-external-state":
@@ -582,6 +701,8 @@ def run_checks(args, record, scope, checks):
            "required_checks_passed": not unmet, "decision": decision, "reason_checks": affected,
            "waiting_for": sorted(set(args.waiting_for)),
            "unresolved_writes": sorted(pending)}
+    if actions:
+        run.update(journal_versions=journal_versions(actions), worktree=worktree)
     record["runs"].append(run)
     remember_writes(record, scope, pending)
     print(render(run, args.plan))
@@ -596,7 +717,8 @@ def render(run, plan):
         d = run["details"][row["id"]]
         evidence = []
         if d["reference"]:
-            evidence.append("`%s`（退出码 %s）" % (d["reference"], d["exit_code"]))
+            exit_info = "（退出码 %s）" % d["exit_code"] if d["exit_code"] is not None else ""
+            evidence.append("`%s`%s" % (d["reference"], exit_info))
         if d["note"]:
             evidence.append(d["note"].replace("|", "\\|").replace("\n", " "))
         lines.append("| %s | %s | %s | %s | %s | %s | %s |" %
@@ -615,6 +737,9 @@ def render(run, plan):
               "记录：%s，任务号 %s，检查编号 %s，快照 %s，环境 %s" %
               (os.path.join(plan, "acceptance.json"), run["run_id"], run["check_id"],
                run["scope"]["snapshot"], run["scope"]["environment"])]
+    if d["reason"] == "cancelled" and run.get("journal_versions") and run["unresolved_writes"]:
+        lines.append("已取消，仍有待核对的写入：%s。可用 run_store.py recover 只查本单。" %
+                     "、".join(run["unresolved_writes"]))
     if run["scope"]["snapshot"] == "no-git":
         lines.append("提示：无法绑定受检内容（非 Git 工作区）。")
     return "\n".join(lines)
@@ -693,6 +818,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, sqlite3.Error) as error:
         print("error: " + str(error), file=sys.stderr)
         sys.exit(2)

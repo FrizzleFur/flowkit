@@ -479,6 +479,7 @@ checkpoint:
 | Stage 3.6 | `panel-review.md`（含执行步骤） |
 | Stage 3.7 | `code-planning.md` |
 | Stage 4 | `skill-routing.md`、`fallback-protocol.md`、`stage4-dispatch.md` |
+| 已绑定任务在 Stage 4 领取、提交或交付，或 Stage 5 发现待查写入 | `run-recovery.md`（运行存储与断线恢复） |
 | Stage 4 执行全程与收尾 | `iron-laws.md`（执行器 fail-fast 纪律） |
 | 各 Stage 边界 | `context-management.md`（Context Guard 阈值表与 STATE.md 更新规则） |
 | Stage 0.5 确认契约、施工前记基线、Stage 5 取证与宿主判定 | `stage5-acceptance.md`、`stage5-host.md` |

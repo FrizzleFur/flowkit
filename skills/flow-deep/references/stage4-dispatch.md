@@ -8,6 +8,8 @@
 
 核心约束: Agent(name) 唯一命名 + 同消息并发 ≤ 3 + Delegate 协调不变 | IN_TMUX 且 pane 正常 → 自动分屏可视化 + 即时清理 pane；NO_TMUX 或 pane 故障 → 静默降级无分屏并发
 
+已绑定宿主的任务，串行、multi-agent 与 Workflow 均使用同一领取协议。为每个可独立执行的子任务分配稳定编号，进入执行前调用 `claim`，只有本次领取成功才开工。有外部写入时让 `submit` 持久化意图并发送，交付时用同一结果事件号运行 `finish`。[领取、提交和重放的命令](run-recovery.md)
+
 #### 分发前置自检：权限模式与写入作用域（执行型 agent 必做）
 
 > 说明（2026-12-09 修订）: 此处原有指向 flow 技能 agent-dispatch.md 中「权限与作用域」一节的指针，但该节在仓库中不存在（`tests/test_surface.py` 检出），已移除悬空指针、未补写内容。现有机制说明以下方「分发前置自检」两项为准；派发方式与工具调用模板仍见 `agent-dispatch.md`。

@@ -10,6 +10,8 @@
 
 普通 flow 和 flow-deep 共用同一个验收器与宿主闸门。使用当前技能根目录的同级 flow-deep，读取其中的 [Stage 5 宿主策略](../../flow-deep/references/stage5-host.md)，按其步骤进行 bind、取证、读取程序判定。可修复时，只有收到本轮准入的入口才能发起一次修复。人工检查按契约指定的身份签认。旧任务采用文末已有的阶段与 Ralph 规则；普通 flow 显式选择 Ralph 时只启用该入口。
 
+已登记的外部写入仍在等回执时，从同级 flow-deep 的运行存储按本次操作号恢复。保存终局回执后重新运行验收，再读取宿主判定。[本单查单与复验](../../flow-deep/references/run-recovery.md)
+
 ## 行为
 
 1. 使用 Skill tool 加载 `superpowers:verification-before-completion`，严格遵循其完整规范
