@@ -7,6 +7,7 @@
 
 - 概述
 - 与 Stage 3.5 的分工
+- 触发分档（3.5 vs 3.6）
 - 角色目录
   - 完整角色列表
   - 自动选择规则
@@ -22,6 +23,8 @@
   - 报告生成规则
 - Agent 配置
 - 注意事项
+- 原生对标（原 SKILL.md Stage 3.6 正文）
+- Stage 3.6 执行步骤（原 SKILL.md 正文）
 
 ## 概述
 
@@ -35,7 +38,19 @@ Panel Review 在 Stage 3.5（快速审查）通过后、Stage 3.7（代码级细
 | 审查深度 | 广度优先，快速 sanity check | 深度优先，专业维度切入 |
 | 目标 | 过滤明显问题 | 发现深层隐患 |
 | 耗时 | 低（单 Agent） | 中（并行多 Agent） |
-| 何时跳过 | flow-deep 中不可跳过 | `--no-panel` 可跳过 |
+| 何时跳过 | flow-deep 中不可跳过 | `--no-panel` 或单域常规任务可跳过 |
+
+## 触发分档（3.5 vs 3.6）
+
+> 依据 Anthropic《When to fold subagents into your main agent loop》(2026-10-22) 与《Harness design for long-running application development》(2026-03-24)：把独立子代理预算花在真正承重的边界上，避免在常规单域任务上叠加两道前置人工确认。
+
+| 任务特征 | 评审组合 | 说明 |
+|---|---|---|
+| 单专业域常规复杂任务（如单模块功能/重构、边界清晰） | **Stage 3.5（单次独立审查）+ Stage 5 独立验证** | 跳过 Stage 3.6，避免重复上下文传递与两次停顿 |
+| 跨 ≥ 2 个专业域权衡（架构 / 安全 / 性能 / 数据 / 前端） | **Stage 3.5 + Stage 3.6（`basic` 3 席）** | 多视角交叉发现单角色盲区 |
+| 不可逆高风险变更（支付/认证/数据迁移/公共 API 破坏性变更） | **Stage 3.5 + Stage 3.6（`advanced` 5 席）** | 全面前置把关，保留 Auto-Decide + Taste Decisions |
+
+用户显式传 `--panel-depth` 或 `--panel-roles` 时强制启用 Stage 3.6；传 `--no-panel` 时强制跳过。
 
 ## 角色目录
 
@@ -469,3 +484,42 @@ Stage 3.5 通过
 - 用户选择 `APPROVE_ALL` 时，Taste Decisions 采用推荐选项；`SELECTIVE_ADOPT` 时用户可逐项调整
 - 当 BLOCKED Issues > 5 时，只展示 CRITICAL 级别，其余降级为 TASTE_DECISION
 - **Agent 生命周期（2026-08-28 补）**: 每个 review Agent 报告返回即 `TaskStop <name>` 关闭——mailbox 型 agent 完成后静默 idle 不自动退出；批次全部返回后再查一次 `/tasks` 防漏清。清理规则勿依赖主流程其他章节（挂在别处的纪律对本阶段无触发点）
+
+## 原生对标（原 SKILL.md Stage 3.6 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+> **原生对标**: 对应 Claude Code 原生 `/code-review <level>` 多智能体审查；`--panel-depth`（quick/basic/advanced）即 level 参数（工作量分级），与 Stage 3.5 的 `/review` 单次审查构成二分。
+
+## Stage 3.6 执行步骤（原 SKILL.md 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+**行为**:
+1. **角色选择**:
+   - 读取 `references/panel-review.md` 中的角色目录（8 个角色）
+   - `--panel-depth quick` 选 1 个（关键维度把关）/ `basic` 选 3 个（默认）/ `advanced` 选 5 个
+   - 用户可通过 `--panel-roles "R02,R03,R06"` 覆盖自动选择（角色数不受档位限制）
+2. **并行评审**:
+   - 在同一条消息中并行启动 3-5 个 review Agent（general-purpose，不需要 tmux）
+   - 每个 Agent 使用角色特定的 prompt 模板 + plan 内容 + 代码库上下文
+   - 所有 Agent 是只读的——不修改任何文件，只返回审查报告
+3. **综合分析**:
+   - 收集所有评审结果
+   - 识别重叠问题（2+ Agent 提到 → 高优先级）
+   - 识别角色间分歧（标记为 `[DISAGREEMENT]` Taste Decision）
+   - 按严重性排序
+4. **Auto-Decide Layer**（6 原则判定，详见 `references/panel-review.md`）:
+   - 对每个发现应用 P1-P6 决策原则
+   - `AUTO_APPROVED` → 静默记录到 findings.md
+   - `TASTE_DECISION` → 收集到待审列表（[CLOSE_APPROACH] / [YAGNI] / [SECURITY] / [IRREVERSIBLE] / [DISAGREEMENT]）
+   - `BLOCKED` → 加入阻塞列表（CRITICAL 级问题）
+5. **Final Approval Gate** — 只展示需要用户决策的内容:
+   - Auto-Decide 摘要（按原则分组的统计）
+   - Taste Decisions（每项含背景、来源、选项、推荐）
+   - Blocked Issues（CRITICAL 级必须解决）
+6. 用户决策:
+   - APPROVE_ALL → 采纳全部建议 + Auto-Decide 结果 → Stage 3.7
+   - SELECTIVE_ADOPT → 部分采纳（用户标注修改）→ Stage 3.7
+   - REVISE_PLAN → 退回 Stage 3 修改 plan
+7. 审查结果写入 findings.md 的 Panel Review 章节（含完整 Auto-Decide 记录，可追溯）

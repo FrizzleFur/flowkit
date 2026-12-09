@@ -17,7 +17,7 @@
 
 ## 铁律
 
-> **IL-2: Verification Iron Law** — 完整定义和 Rationalization Table 见 `~/.claude/skills/flow-deep/references/iron-laws.md`
+> **IL-2: Verification Iron Law** — 完整定义和 Rationalization Table 见 `<技能根目录>/flow-deep/references/iron-laws.md`
 >
 > **IRON LAW**: No completion claims without fresh verification evidence.
 > 禁止使用 "should work"、"probably"、"seems to" 等表述。
@@ -25,6 +25,34 @@
 > **Rationalization Guard**: 如果内部推理出现 "代码看起来应该能工作"、"大概通过了"、"上一轮已经验证过" 等话术 → 立即停止，运行实际验证命令获取输出证据。
 >
 > **Never weaken assertions to go green（2026-08-30 补，AIBC e2e-setup 原则）**: 验证不通过时禁止通过放松成功标准、删除/跳过验证项、降低断言来"制造通过"。放松只在**契约本身确实变了**时才合法，且必须从证据确认（diff/输出），不能凭感觉。失败先分诊：真失败（修复实现）/ 过期标准（更新契约并记录）/ 环境问题（修环境）。
+>
+> **诚实交付（Honest delivery）**: DONE 只给「Success Criteria 逐条有新鲜证据」的状态；未完成、未验证或待人确认的项按 Needs Review / Not Done 如实列出，不计入完成。文件或 PR 存在不等于就绪；草稿必须标 unfinished；UI 变更没有真实的前后截图不算就绪。
+
+## 测试 diff 防削弱机检（2026-12-09 补）
+
+> 依据 Anthropic《Migrating our Messages API to Rust》(2026-11-25) 教训：测试全绿不能排除「测试被悄悄改松」。
+
+本轮涉及测试文件改动时，宣布完成前运行：
+```bash
+python3 <技能根目录>/flow-deep/scripts/check_test_diff.py --repo . --base <基准ref>
+```
+- 退出码 `1` 表示检出删减断言、新增 `skip`/`xfail`/`.only`、删除测试用例、注释断言、宽泛化替换、改期望值或换成无关断言，**禁止直接声明 DONE**，必须逐条核实：属回归篡改则立即恢复；属契约合法变更则写明契约依据后再放行。
+- 机检是信号探测器，不是语义分析：改名/品牌更新类任务会命中大量「改期望值」，用 `--json` 按 `kind` 分流后整体核实；fixture、conftest、关键字实参（如 `delta=`）不在覆盖范围，未命中不等于测试没被改松。
+
+## 独立 Skeptical Evaluator（高风险交付可选）
+
+> 依据 Anthropic《Harness design for long-running application development》(2026-03-24)：生成器自评天然偏向宽容，把「做活」与「当裁判」分在不同上下文里是最承重的质量防线。
+
+适用场景：核心重构、UI 交互变更、对外接口兼容、或任务复杂度贴近模型能力边界。
+- 派发一个**全新上下文的只读 Evaluator 子代理**：只传入 `spec.md`（Goal Contract）、产物路径与验证命令，**不传入实现过程的对话历史**。
+- 指示 Evaluator 按「怀疑论者」视角实际运行命令/点击交互页面并检查边界条件，逐条输出 `Pass / Fail / Needs Review` 与具体失败定位；发现任一硬阈值未过即打回主 Agent 修复。
+
+## 面向 Agent 的测试输出规范
+
+> 依据 Anthropic《Building a C compiler with a team of parallel Claudes》(2026-02-05)：测试日志是给 Agent 读的，不要污染上下文，也不要让模型在时间盲区里空跑。
+
+- **摘要入终端、详单落盘**：测试输出超过 ~50 行时重定向到 `.plan/logs/<name>.log`，终端只打印通过/失败计数与单行 `ERROR <文件>:<用例> <原因>` 便于 grep。
+- **快慢分层**：大型套件调试期先跑快速抽样或目标用例（`--fast` / 单文件），收尾验证前再跑全量。
 
 ## 跳过条件
 

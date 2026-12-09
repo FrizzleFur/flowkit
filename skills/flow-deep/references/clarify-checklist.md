@@ -98,3 +98,19 @@ You can reply "yes" to accept recommendation, or provide your own answer.
 ### Session [DATE]
 - Q: [问题] → A: [最终答案]
 ```
+
+## Stage 1.5 需求探索（原 SKILL.md 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+**触发条件（双路径）**: Stage 1 完成后，按认知状态走两路（详见 needs-exploration.md）：
+- **路径 A（主干明确）**: 任务表述含具体实现路径 / 技术选型 / 明确边界 → 轻量 Grilling（**不依赖 3+ 不确定项**，避免主干明确被跳过条件过滤、Grilling 沦为死代码）
+- **路径 B（模糊想法）**: 3+ 不确定项 或 明确度 < 7 → 选项式
+
+> 判断要点："主干明确"看有没有实现路径/技术选型，不是"不确定项少"。主干明确 + 细节未定仍属路径 A。
+
+> 完整协议（含触发条件、行为步骤、AskUserQuestion 示例）见 `<技能根目录>/flow/references/needs-exploration.md`
+
+**核心行为**: 认知状态分流 →（主干明确走 Grilling 模式 / 模糊想法走选项式）→ 合并结果 → 记录到 findings.md
+
+**追问要点**: 详见 `<技能根目录>/flow/references/needs-exploration.md`。Grilling 模式（一次一问 + 深度优先 + facts vs decisions）适合已有主干的用户；选项式（3-4 选项含推荐）适合模糊想法。误用会问爆用户或落入 choice architecture 陷阱。

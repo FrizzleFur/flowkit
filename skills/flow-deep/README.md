@@ -1,8 +1,8 @@
 # flow-deep — 全量深度任务编排引擎
 
-一句话定位：`/flow` 的深度版本，默认启用全部质量保障阶段，适用于复杂、重要、高风险任务 (SKILL.md:L31)。
+一句话定位：`/flow` 的深度版本，默认启用全部阶段（Stage 3.6 面板按任务分档），适用于复杂、重要、高风险任务 (SKILL.md:L30)。
 
-> SKILL.md 为单一事实来源，本 README 为人向导览快照（生成于 2026-09-09）。OVERVIEW.md 是 SKILL.md 的深度展开附件。
+> SKILL.md 为单一事实来源，本 README 为人向导览快照（2026-09-09 生成，2026-12-10 按新版重写）。OVERVIEW.md 是 SKILL.md 的深度展开附件，给人读、不被自动加载 (OVERVIEW.md:L3)。
 
 ## 是什么，解决什么问题
 
@@ -10,40 +10,43 @@ AI Agent 能力强但缺纪律。flow-deep 面向「做错了很难恢复」的�
 
 | 强制项 | 内容 | 出处 |
 |--------|------|------|
-| Stage 0 前置检查 | superpowers 依赖逐项硬检查 + 能力发现（扫描已装 skills 与 capability-registry 交叉比对） | (SKILL.md:L202-221) |
-| Stage 2 深度思考全开 | Sequential Thinking 6 维 + Mermaid + 三角色讨论 + 技能匹配 | (SKILL.md:L297-318) |
-| Stage 3 规划确认点 | plan 落盘 + 质量自检 + 用户确认，默认无弹窗；`--plan-mode` 才进 Plan Mode | (SKILL.md:L349) |
-| Stage 3.5 Plan Review | 独立 Agent 以 Staff Engineer 视角 6+3 维审查，强制启用 | (SKILL.md:L388-390, L400-402) |
-| Stage 3.6 面板评审 | 多角色并行评审 + Auto-Decide Layer 自动消化常规发现 | (SKILL.md:L413-419) |
-| Stage 4 TDD 注入 | 代码实现 Agent 注入 RED-GREEN-REFACTOR 工作流 | (SKILL.md:L497, L510) |
-| Stage 5 Goal Verification | 按目标契约逐条验证并输出证据表，不可跳过 | (SKILL.md:L560-573, L586) |
+| Stage 0 前置检查 | 必需依赖逐项硬检查 + 能力发现（扫描已装 skills 与 capability-registry 交叉比对），不可跳过 | (SKILL.md:L125-141) |
+| Stage 0.5 Goal Contract | 执行前先立目标契约，不可跳过；低风险小任务可用最小契约 | (SKILL.md:L163-175) |
+| Stage 2 深度思考全开 | Sequential Thinking 6 维 + 技能匹配确认 + Mermaid + 三角色讨论；结构化消歧按条件触发 | (SKILL.md:L198-236) |
+| Stage 3 规划确认点 | plan 落盘 + 质量自检 + 用户确认，默认无弹窗；`--plan-mode` 才进 Plan Mode | (SKILL.md:L244, L254-257) |
+| Stage 3.5 Plan Review | 独立 Agent 以 Staff Engineer 视角审查 6+3 个维度，强制启用 | (SKILL.md:L270-286; references/plan-review.md:L156) |
+| Stage 3.6 面板评审 | 多角色并行评审 + Auto-Decide Layer 自动消化常规发现；跨多专业域或不可逆高风险变更默认开启，单域常规任务跳过 | (SKILL.md:L288-292) |
+| Stage 4 TDD 注入 | 代码实现任务默认单 Agent TDD（RED-GREEN-REFACTOR）；高风险防作弊场景或 `--tdd-dual` 才用双 Agent TDD | (SKILL.md:L350, L363) |
+| Stage 5 Goal Verification | 按目标契约逐条验证并输出证据表，不可跳过 | (SKILL.md:L398-424) |
 
-「强制」不等于「接管流程」。设计宪法（Design Constitution）用四问自检——必要性 / 可拆性 / 可跳过性 / 控制权——防止重型引擎持续膨胀、剥夺用户控制；任何「强制不可跳过」的 Stage 必须写清 why，用户始终握有 `--no-xxx` 逃生阀 (SKILL.md:L35-48)。详见 [SKILL.md 设计宪法](SKILL.md#设计宪法design-constitution)。
+「强制」不等于「接管流程」。设计宪法（Design Constitution）要求每次新增 Stage / 检查点 / 强制步骤前先过四问——必要性 / 可拆性 / 可跳过性 / 控制权 (SKILL.md:L36-41)；任何「强制不可跳过」的 Stage 必须在该 Stage 说明里写清 why (SKILL.md:L47)；已否决的新增项及原因集中在 `references/design-decisions.md`，提出或评审新提案前先查这张表 (SKILL.md:L49)。详见 [SKILL.md 设计宪法](SKILL.md#设计宪法design-constitution)。
 
-与 /flow 的核心差异速览 (SKILL.md:L146-154)：
+与 /flow 的核心差异速览（flow-deep 一侧见 [OVERVIEW.md 核心差异](OVERVIEW.md#与-flow-的核心差异) 与 [Stage 对比](OVERVIEW.md#管道流程对比)；flow 一侧以 2026-12-10 已安装的 flow 技能 SKILL.md 为准）：
 
 | 差异点 | flow | flow-deep |
 |--------|------|-----------|
 | Stage 0 前置检查 | 无 | 强制，不可跳过 |
+| Goal Contract（Stage 0.5） | 无 | 强制；低风险小任务可用最小契约 |
 | Stage 2 深度思考 | `--think` 等可选 | 强制全开 |
-| 规划审批 | `--strict-plan` 默认进 Plan Mode（弹窗），可 `--no-strict-plan` 禁用 | 默认对话内确认（无弹窗），`--plan-mode` 才进 Plan Mode |
+| 规划审批 | `--strict-plan` 默认进 Plan Mode（弹窗），`--no-strict-plan` 禁用 | 默认对话内确认（无弹窗），`--plan-mode` 才进 Plan Mode |
 | Plan Review | `--plan-review` 可选 | 强制 |
-| 面板评审 | 无 | 默认启用（`--no-panel` 跳过） |
+| 面板评审（Stage 3.6） | 无 | 按任务分档：跨多专业域或不可逆高风险变更默认开启，单域常规任务跳过；`--no-panel` 强制跳过 |
+| 代码级细化（Stage 3.7） | `--code-plan` 可选 | 识别到代码实现任务时触发 |
+| TDD 注入 | `--tdd` 可选 | 自动注入，默认单 Agent TDD |
 | 完成验证 | `--no-verify` 可跳 | 不可跳过 |
 | `--quick` 预设 | 有 | 无 |
+| 跨会话经验召回与沉淀 | 无 | 有（Stage -1 / Stage 5.8） |
 | STATE.md 跨会话恢复 | 无 | 有 |
-
-两引擎全 Stage 并排对比见 [OVERVIEW.md 管道流程对比](OVERVIEW.md#管道流程对比)。
 
 ## 触发方式
 
-显式命令格式 (SKILL.md:L686)：
+显式命令格式 (SKILL.md:L472)：
 
 ```
 /flow-deep [options] <任务表述>
 ```
 
-自然语言触发信号 (SKILL.md:L111-115)：
+自然语言触发信号 (SKILL.md:L68-71)：
 
 | 触发信号 | 示例 |
 |---------|------|
@@ -52,21 +55,27 @@ AI Agent 能力强但缺纪律。flow-deep 面向「做错了很难恢复」的�
 | 关键词 | flow-deep、深度编排、全量管道、复杂任务深度分析 |
 | 风险标注 | 任务明确标注为复杂 / 重要 / 高风险 |
 
-负向边界：简单任务、快速原型、单步操作不要使用，改用 /flow (SKILL.md:L7)。入口之后还有复杂度闸门二次确认：单文件、低风险、可逆改动会被提示降级为 `/flow` 或轻量串行处理 (SKILL.md:L181-183)。
+负向边界：简单任务、快速原型、单步操作不要使用，改用 /flow (SKILL.md:L6)。入口之后还有复杂度闸门二次确认：单文件、单点、低风险、可逆改动会被提示降级为 `/flow` 或轻量串行处理 (SKILL.md:L114-117)。
 
-参数速查摘要（完整参数表见 [SKILL.md 参数速查](SKILL.md#参数速查)）：
+## 参数速查
 
-| 类别 | 常用参数 | 说明 |
+摘要如下，完整参数表见 [SKILL.md 参数速查](SKILL.md#参数速查)：
+
+| 类别 | 参数 | 出处 |
 |------|---------|------|
-| 阶段开关 | `--no-prompt` `--no-plan` `--plan-mode` `--no-multi` `--no-recall` `--no-context-guard` | 各 Stage 逃生阀 / `--plan-mode` 进 Plan Mode / 禁用容量检测弹窗 (SKILL.md:L688) |
-| 思考 | `--think-hard` `--no-think` `--no-mermaid` `--no-discuss` `--no-skill-match` | 升级 10K 或关闭各思考件 (SKILL.md:L689) |
-| 执行 | `--no-tdd` `--tdd-dual` `--no-review` `--no-panel` `--panel-roles` `--panel-depth` `--no-prime` | TDD / 审查 / 面板 / prime-agent 路由控制 (SKILL.md:L690) |
-| 迭代 | `--iterate N` `--guard <cmd>` `--ralph-max N` `--no-ralph` `--no-distill` | 迭代与经验沉淀控制 (SKILL.md:L691) |
-| 配置 | `--plan-dir <dir>` `--agents <types>` `--lang <zh|en>` `--dry-run` | 规划目录 / Agent 类型 / 输出语言 / 仅出计划 (SKILL.md:L692-693) |
+| 阶段 | `--no-prompt` `--no-plan` `--plan-mode` `--no-multi` `--no-recall` `--no-context-guard` | (SKILL.md:L474) |
+| 思考 | `--think-hard` `--no-think` `--no-mermaid` `--no-discuss` `--no-skill-match` | (SKILL.md:L475) |
+| 执行 | `--no-tdd` `--tdd-dual` `--no-review` `--no-panel` `--panel-roles "R01,R02"` `--panel-depth quick\|basic\|advanced` `--no-prime` | (SKILL.md:L476) |
+| 迭代 | `--iterate N` `--guard <cmd>` `--ralph-max N` `--no-ralph` `--no-distill` | (SKILL.md:L477) |
+| 调试 | `--dry-run`（仅预览 Stage 0-3） | (SKILL.md:L478, L490) |
+| 配置 | `--plan-dir <dir>`（多 feature 用 `.plan-feat-<name>/`）`--agents <types>` `--lang <zh\|en>` | (SKILL.md:L479) |
+| 上下文 | `--no-auto-handoff` `--handoff-max N`（自动交接的开关与次数上限） | (references/context-management.md:L178, L182) |
+
+最后一行的两个参数写在 `references/context-management.md` 的自动交接协议里，`SKILL.md` 的参数速查没有列。
 
 ## 核心架构
 
-一句话：在 flow 的「优化 → 思考 → 规划 → 执行 → 验证 → 迭代」骨架两端各加一层——入口端强制「经验召回 + 能力盘点 + 目标契约」，出口端强制「按契约验证 + 经验沉淀」，形成跨会话闭环。
+一句话：在 flow 的「优化 → 思考 → 规划 → 执行 → 验证 → 迭代」骨架两端各加一层——入口端强制「经验召回 + 能力盘点 + 目标契约」，出口端强制「按契约验证 + 经验沉淀」，形成跨会话闭环 (SKILL.md:L79-91)。
 
 ```mermaid
 flowchart TD
@@ -74,10 +83,10 @@ flowchart TD
     Z --> GC["Stage 0.5 Goal Contract 目标契约<br/>不可跳过（低风险可用最小契约）"]
     GC --> S1["Stage 1 Prompt 优化<br/>--no-prompt 跳过"]
     S1 --> S15{"Stage 1.5 需求探索<br/>双路径条件触发"}
-    S15 --> S2["Stage 2 深度思考（强制全开）<br/>ST 6 维 + Mermaid + 三角色 + 技能匹配"]
+    S15 --> S2["Stage 2 深度思考（强制全开）<br/>ST 6 维 + 技能匹配 + Mermaid + 三角色<br/>结构化消歧条件触发"]
     S2 --> S3["Stage 3 确定性规划<br/>确认点把关，--plan-mode 进 Plan Mode"]
     S3 --> S35["Stage 3.5 Plan Review<br/>独立 Agent 审查，强制"]
-    S35 --> S36{"Stage 3.6 多角色面板评审<br/>默认启用 --no-panel 跳过"}
+    S35 --> S36{"Stage 3.6 多角色面板评审<br/>按任务分档，--no-panel 跳过"}
     S36 --> S37{"Stage 3.7 代码级细化<br/>代码类任务条件触发"}
     S37 --> S4["Stage 4 Execution Router<br/>串行 / multi-agent / Workflow 按任务路由"]
     S4 --> S5["Stage 5 Goal Verification<br/>按契约逐条验证，不可跳过"]
@@ -92,9 +101,16 @@ flowchart TD
 | 想了解 | 直达 |
 |--------|------|
 | flow vs flow-deep 全 Stage 对比 | [OVERVIEW.md 管道流程对比](OVERVIEW.md#管道流程对比) |
-| 完整依赖矩阵（必需 / MCP / superpowers / 迭代增强） | [OVERVIEW.md 依赖清单](OVERVIEW.md#依赖清单) 或 [SKILL.md 必需依赖](SKILL.md#必需依赖) |
+| 依赖清单（必需 / superpowers 技能 / 质量保障 / 迭代增强 / 可选） | [references/dependencies.md](references/dependencies.md)（完整清单、触发条件与调用原则）或 [OVERVIEW.md 依赖清单](OVERVIEW.md#依赖清单) |
 | 4 条 Iron Laws 铁律 + Rationalization Table | [OVERVIEW.md 铁律体系](OVERVIEW.md#iron-laws-铁律体系) |
 | 面板评审 Auto-Decide Layer 六原则 | [OVERVIEW.md Auto-Decide Layer](OVERVIEW.md#auto-decide-layer面板评审) |
+| 面板评审的分档规则与执行步骤 | [references/panel-review.md](references/panel-review.md) |
+| 规划审批：为什么默认不进 Plan Mode | [references/plan-approval.md](references/plan-approval.md) |
+| 外派骨架、Mandate 与回报四态 | [references/skill-routing.md](references/skill-routing.md) 的「通用外派骨架」(references/skill-routing.md:L40-64) |
+| 分发前置自检、Phase 间确认与清理 | [references/stage4-dispatch.md](references/stage4-dispatch.md) |
+| 已否决的新增项、修改本技能后的回归清单 | [references/design-decisions.md](references/design-decisions.md) |
+| 跨会话经验的读端与写端 | [references/distillation.md](references/distillation.md) |
+| 评测方法（行为对照与触发评测） | [eval/README.md](eval/README.md) |
 | auto-iterate 与 Ralph Loop 的分工对比 | [OVERVIEW.md 对比](OVERVIEW.md#auto-iterate-vs-ralph-loop-的关系) |
 | 设计哲学（GStack / Superpowers / GSD 三框架分工） | [OVERVIEW.md 设计哲学](OVERVIEW.md#设计哲学) |
 | 各 Stage 完整行为 | [SKILL.md 执行流程](SKILL.md#执行流程) |
@@ -105,28 +121,46 @@ flowchart TD
 
 几个值得点名、细节看原文的机制：
 
-- **Goal Contract（Stage 0.5）**：执行前先立契约——Objective / Success Criteria / Constraints / Non-goals / Verification Plan / Execution Strategy (SKILL.md:L250-256)；Stage 5 逐条对照输出证据表，防止「高效执行但偏离目标」(SKILL.md:L568-573)
-- **STATE.md 活记忆**：小于 80 行的 `.plan/STATE.md` 记录 current_stage 与 next_action，会话中断后可恢复到指定 Stage (SKILL.md:L174, L185-189)
-- **Context Guard**：脚本实测上下文占用百分比（模型无法自感占用），超过 70% 弹窗三选（继续 / 生成 HANDOFF.md 交接 / 跳过），超过 85% 建议 /compact (SKILL.md:L160-172)
-- **Execution Router**：Stage 4 不固定等于 /multi-agent，按任务形态在「当前会话串行 / /multi-agent / Workflow」间路由，选 Workflow 前必须过 Fit Gate 并说明理由 (SKILL.md:L469-487)
-- **跨会话经验闭环**：Stage -1 启动时强制召回任务相关历史经验 (SKILL.md:L223-227)；Stage 5.8 验证通过后把可复用经验沉淀回 auto-skill 知识库 (SKILL.md:L627-632)
+- **Goal Contract（Stage 0.5）**：执行前先立契约，六个必备字段（Objective / Success Criteria / Constraints / Non-goals / Verification Plan / Execution Strategy）见 `references/goal-contract.md` 的「目标契约必须包含」(references/goal-contract.md:L85)；高风险任务建议另列 Critical Errors，即一票否决项 (references/goal-contract.md:L30-31)；进入 Stage 4 之后修改 Success Criteria、评分口径或验证命令必须留痕，并在验证表附修改前后对比 (references/goal-contract.md:L37-42)。Stage 5 逐条对照 Success Criteria 输出证据表 (SKILL.md:L406-410)，防止「高效执行但偏离目标」。
+- **Mandate 与回报四态（Stage 4）**：外派 prompt 不手写约束，按「技能加载指令 → Mandate 块 → 本任务说明 → 回报协议」四段组装；Mandate 块用 `scripts/mandate.py` 从 Goal Contract 生成，一票否决项随块下发，agent 违反任一条直接回报 `BLOCKED` (references/skill-routing.md:L44-48; references/goal-contract.md:L41)。回报首行必须是 `DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED` 四种状态之一，正文控制在 300 字以内，长内容落盘并附路径指针 (references/skill-routing.md:L50-60)。
+- **分发前置自检（Stage 4）**：派发会写文件的 agent 之前先做「写入作用域扫描」与「权限模式确认」两项自检，未处理不派发，避免后台 subagent 卡在权限确认上无人察觉 (SKILL.md:L357-359; references/stage4-dispatch.md:L11-18)。
+- **STATE.md 活记忆**：小于 80 行的 `.plan/STATE.md` 记录当前 Stage 与下一步，会话中断后可恢复到指定 Stage (SKILL.md:L107, L118-122)；`Waiting on` 由最新回报状态推导，写完用 `scripts/check_state.py` 机检 (SKILL.md:L107)。
+- **Context Guard**：脚本实测上下文占用百分比（模型无法自感占用），每个 Stage / Phase 完成点运行；超过 70% 弹窗三选（保存并继续 / 保存并交接 / 跳过），任意时刻超过 85% 建议 `/compact` (SKILL.md:L99-105; references/context-management.md:L447-453)。
+- **Stage 5 的测试改动检查**：存在测试改动时先跑 `scripts/check_test_diff.py --repo .` 防断言削弱；高风险、UI、兼容交付另派全新上下文的独立 Evaluator 核验 (SKILL.md:L404)。
+- **Execution Router**：Stage 4 不固定等于 /multi-agent，按任务形态在「当前会话串行 / /multi-agent / Workflow」间路由，选 Workflow 前必须过 Fit Gate 并说明理由 (SKILL.md:L322-340)。
+- **跨会话经验闭环**：Stage -1 启动时召回任务相关历史经验，结果记入 Goal Contract 的 `Relevant History` 字段 (SKILL.md:L143-161)；Stage 5.8 验证通过后把可复用经验沉淀回 auto-skill (SKILL.md:L451-458; references/distillation.md:L12)。能写成确定性校验的踩坑，优先升级为单测或 lint 规则，而不是只写文字经验 (references/distillation.md:L36-39)。
+
+## 自带脚本与评测资产
+
+脚本都在 `scripts/`，路径以 `<本技能目录>` 为根（SKILL.md:L97）：
+
+| 脚本 | 用途 | 调用位置 |
+|------|------|---------|
+| `check_context.py` | 实测当前会话上下文占用百分比 | 每个 Stage / Phase 完成点 (SKILL.md:L99-101) |
+| `check_state.py` | STATE.md 机检（校验 `Status`、`Waiting on`、`Latest return` 三个字段及其一致性） | 写完 STATE.md (SKILL.md:L107) |
+| `mandate.py` | 从 Goal Contract 生成 Mandate 块（含一票否决项） | 组装外派 prompt (SKILL.md:L366; references/skill-routing.md:L45-48) |
+| `check_test_diff.py` | 检测测试断言被削弱 | Stage 5 存在测试改动时 (SKILL.md:L404) |
+| `dream_audit.py` | 对 auto-skill 知识库做只读体检 | 经验沉淀时 (references/distillation.md:L40-43) |
+| `eval/harness.py` | 评测器（行为对照、触发评测、评分器自检） | 修改本技能后 ([eval/README.md](eval/README.md)) |
+
+`tests/` 是单测，覆盖各脚本的行为、`SKILL.md` 体量红线，以及模型看得见的表面不发生静默漂移（`test_surface.py`）。修改本技能之后、提交之前要走的七项回归清单，见 `references/design-decisions.md` 的「修改本技能后的回归清单」(references/design-decisions.md:L35-49)。
 
 ## 最小使用示例
 
-示例 1 —— 高风险重构走全量管道 (SKILL.md:L664-672)：
+示例 1 —— 高风险重构走全量管道 (OVERVIEW.md:L219-228)：
 
 ```
 /flow-deep 重构认证系统
 
-→ Stage 0: Superpowers 前置检查
+→ Stage 0: Superpowers 前置检查 ✓
 → Stage 0.5: Goal Contract（目标、成功标准、约束、验证计划）
 → Stage 1: Prompt 优化 → Stage 2: 深度思考 + 技能匹配(TDD+并行+审查)
 → Stage 3: 规划+确认点 → Stage 3.5: Plan Review → Stage 3.6: 多角色面板评审
 → Stage 4: Execution Router 选择 multi-agent（auth-core[TDD] + token-mgr[TDD]）
-→ Stage 5: Goal Verification（逐条核对 Success Criteria）
+→ Stage 5: Goal Verification（逐条核对 Success Criteria）✓
 ```
 
-示例 2 —— 多维审查任务命中 Workflow 路由 (SKILL.md:L675-681)：
+示例 2 —— 多维审查任务命中 Workflow 路由 (OVERVIEW.md:L230-237)：
 
 ```
 /flow-deep 全面审查这个仓库的性能、安全和架构问题
@@ -137,18 +171,22 @@ flowchart TD
 → Stage 5: Goal Verification 输出审查覆盖和证据表
 ```
 
+两个示例沿用 OVERVIEW.md 的写法。按现行默认，Stage 3.6 开不开取决于分档条件 (SKILL.md:L290)，代码实现默认单 Agent TDD (SKILL.md:L350)。
+
 ## 与其他 skill 的关系
 
-选型口诀：**小澄清 grill-me，大工程 flow-deep，中间 flow**；拿不准问「做错了多难恢复」——难恢复就 flow-deep (SKILL.md:L121)。
+选型口诀：**小澄清 grill-me，大工程 flow-deep，中间 flow**；拿不准问「做错了多难恢复」——难恢复就 flow-deep (SKILL.md:L75)。
 
 | 场景 | 入口 |
 |------|------|
 | 核心重构 / 支付 / 认证 / 对外 / 安全 | flow-deep（本 skill） |
 | 中等特性（3-5 步、可回滚） | [flow](../flow/README.md) |
 | 只想澄清、产出 design tree | grill-me |
-| 方向都没定 | 自由对话 / brainstorming (SKILL.md:L123-128) |
+| 方向都没定 | 自由对话 / brainstorming |
+
+（速查表出处 OVERVIEW.md:L188-193）
 
 - **双引擎定位速记**：flow「按需启用」、flow-deep「默认全开」(OVERVIEW.md:L9-10)
-- **与 [flow](../flow/README.md) 的资源共享**：需求探索协议、Agent 分发、清理脚本、Stage 5 验证、Stage 5.5 迭代协议复用 flow 侧 references 共享文件 (SKILL.md:L289, L502, L531, L564, L593)；反向地，flow 的 `--code-plan` 依赖本 skill 的 `references/code-planning.md`，建议双引擎同装
-- 完整决策依据、组合用法、三种误用：[flow 侧 selection-guide.md](../flow/references/selection-guide.md) (SKILL.md:L119)
-- 开源发布副本（产品级 README + 本 skill 的对外发布版本）：<https://github.com/FrizzleFur/flowkit>
+- **与 [flow](../flow/README.md) 的资源共享**：需求探索、Agent 分发、清理、Stage 5 验证、Stage 5.5 迭代协议复用 flow 侧 references (SKILL.md:L194, L375, L402, L431)；反向地，flow 的 `--code-plan` 依赖本 skill 的 `references/code-planning.md`，建议双引擎同装
+- 完整决策依据、组合用法、三种误用：[flow 侧 selection-guide.md](../flow/references/selection-guide.md) (OVERVIEW.md:L185, L195)
+- 开源发布副本（产品级 README + 本 skill 的对外发布版本）：<https://github.com/FrizzleFur/flowkit>。两条线目前不同步（截至 2026-12-10）：flowkit 里的 flow-deep 比本机 12 月之前的旧版多出 Handoff Relay、Context Guard hook、环境降级协议、审计加装四纪律等内容（2026-09-10 至 09-26 的提交），没有本版的瘦身与 12 月改动；本版也没有那些加装。

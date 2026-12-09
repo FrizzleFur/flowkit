@@ -14,9 +14,12 @@
 输出（单行 key=value，供 skill 解析）：
     context_pct=33.2 tokens_used=65442 window=200000 threshold=70 exceeded=false session=<文件名> mtime=<时间> first_msg=<本会话首条用户消息摘要>
 
-已知限制：并行多会话（同 cwd 开多个 Claude Code 窗口）时，mtime 最新的文件
+当前会话的识别（2026-12-08 修复）：自动定位到的 transcript 若已超过 --max-age 秒（默认 900）未更新，
+就不是当前会话，脚本 exit 2，不报一个别的会话的数字。背景：2026-12-01 在 ZCode 下，当前会话没有
+transcript，脚本却回退到另一个项目目录里五天前的会话，读出 82%。
+已知限制：并行多会话（同 cwd 开多个 Claude Code 窗口）且都活跃时，mtime 最新的文件
 未必是当前会话。输出 first_msg 摘要供人工核对；发现不符时可用
---session <文件名> 显式指定。
+--session <文件名> 显式指定（显式指定时不做未更新检查）。
 """
 
 import argparse
@@ -166,6 +169,8 @@ def main():
     parser.add_argument("--session", type=str, default=None, help="显式指定 transcript 文件（并行多会话时）")
     parser.add_argument("--cwd", type=str, default=os.getcwd(), help="项目 cwd，默认当前目录")
     parser.add_argument("--json", action="store_true", help="JSON 输出")
+    parser.add_argument("--max-age", type=int, default=900,
+                        help="自动定位的 transcript 超过多少秒未更新就不当作当前会话（默认 900；0 关闭检查）")
     args = parser.parse_args()
 
     if args.window <= 0:
@@ -177,6 +182,15 @@ def main():
     if err:
         print(json.dumps({"error": err}) if args.json else f"error: {err}", file=sys.stderr)
         sys.exit(2)
+
+    # 当前会话一直在写自己的 transcript；许久未更新的是别的会话（或当前环境根本没有 transcript），拒绝采用
+    if args.session is None and args.max_age > 0:
+        idle = time.time() - os.path.getmtime(transcript)
+        if idle > args.max_age:
+            msg = (f"最近的 transcript 已 {int(idle // 60)} 分钟未更新，不是当前会话，拒绝采用: {transcript} "
+                   f"（并行会话时用 --session 指定；--max-age 0 可关闭本检查）")
+            print(json.dumps({"error": msg}) if args.json else f"error: {msg}", file=sys.stderr)
+            sys.exit(2)
 
     tokens_used, first_msg, model = read_last_usage(transcript)
     if tokens_used is None:

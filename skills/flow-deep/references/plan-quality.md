@@ -152,3 +152,21 @@ SDD Plan Quality Checklist (追加):
 - writing-plans skill: 定义如何写 plan（TDD 步骤、bite-sized tasks）
 - flow --code-plan: 启用 writing-plans 的细化流程
 - spec-template.md: 定义 plan 上游的规格结构（Stage 1 生成，Stage 3 消费）
+
+## 规划要点（原 SKILL.md Stage 3 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+**规划要点**:
+- 每个 Phase 应标注可否并行
+- Phase 间的依赖关系要明确
+- 每个 Phase 要有明确的完成标准
+
+## 确定性优先脚本化（2026-12-09 补）
+
+> 依据 Anthropic《How Anthropic's engineers turn ideas into AI agents》(2026-12-07)：动手前先排除更简单的方案——确定性规则直接写成代码，不要让模型靠推理去模拟固定规则（"Where deterministic rules are enough, we recommend writing code"）。
+
+- **可机械判定的一律脚本化**：校验、统计、批量文本替换、体量/路径/引用完整性检查等确定性步骤，在 Plan 里写成一次性校验脚本或常驻单测（如 `tests/`、`lint_flowkit.py` 规则），不靠 LLM 肉眼逐项核对。
+- **验证条件优先给可执行命令**：每个 Task 的「验证条件」写成「命令 + 预期退出码/输出」；确实无法机械判定的才写「人工检查点」，并写明由谁在什么时点检查。
+- **已有脚本直接复用**：`scripts/check_state.py`（STATE.md 取值与一致性）、`scripts/mandate.py`（Mandate 生成）、`scripts/check_test_diff.py`（测试断言削弱机检）、`scripts/dream_audit.py`（经验库体检）能覆盖的检查，不要在 Plan 里重复安排人工步骤。
+- **一次纠偏三处落地**：人工纠正过的问题，Plan 的后续 Task 里应同时安排「补一条规则说明、排查存量同类点、加一个防复发检查」，而不是只修当前这一处。

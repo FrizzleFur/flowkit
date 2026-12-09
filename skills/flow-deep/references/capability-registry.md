@@ -38,6 +38,8 @@
   - C41: careful
   - C42: freeze
 - 覆盖审计模板
+- 关键能力检测命令（原 SKILL.md Stage 0 正文）
+- Stage 2 第 6 维：能力规划（原 SKILL.md Stage 2a 正文）
 
 ## 注册表结构
 
@@ -388,3 +390,30 @@ L5 安全: [C40: ✓/✗] [C41: ✓/✗] [C42: ✓/✗]
 ```
 
 ---
+
+## 关键能力检测命令（原 SKILL.md Stage 0 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+   e. **关键能力检测**: 显式检查以下能力并标记状态（每项用下方给定的确定性检测命令，禁止以目录猜测等替代方法——2026-08-26 实测不同检测方法曾得出相反结论）:
+      - `auto-iterate` skill: `iterate_available: true/false` —— 检测 `test -f <技能根目录>/auto-iterate/SKILL.md`（影响 Stage 5.5 完整/降级模式）
+      - `ralph-loop` 插件: `ralph_loop_available: true/false` —— 检测 `~/.claude/settings.json` 的 `enabledPlugins` 字段是否含 `"ralph-loop"`（影响 Stage 5.7 是否可用）
+      - `prime-agent` CLI: `prime_available: true/false`（影响 C34 自动路由；检测 `which prime-agent` 成功 且 Provider Key 可用——以下三渠道任一**非空**即视为有 Key：`ZAI_API_KEY` 环境变量、settings.json env、`~/.prime/agent/auth.json` 含 zai api_key（2026-08-26 起凭证权威存储，settings.json 被并发重写不影响）；空字符串不算——2026-08-26 实测空值会传给 API 返回 401 而非报无 Key）
+
+## Stage 2 第 6 维：能力规划（原 SKILL.md Stage 2a 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+第 6 维（能力规划）升级说明：
+- 输入：Stage 0 生成的"可用能力矩阵"
+- 对每个 Phase：匹配适用能力（L2-L5），生成 `agent_hint.capabilities` 列表
+- 执行覆盖审计：遍历所有可用能力，检查是否有被遗漏的适用能力
+- 审计结果记录到 findings.md 的"能力覆盖审计"区块
+- 详见 `references/capability-registry.md` 的"覆盖审计模板"
+
+**默认匹配规则**（当对应能力可用时自动启用）:
+- 代码实现 → TDD 工作流 (C10) + writing-plans (C11)
+- 2+ 独立模块可并行 → dispatching-parallel-agents (C06)
+- 实现完成后 → code-review (C12)
+- 验证失败 → auto-iterate (C13) + systematic-debugging (C15)
+- 安全审计 / 代码验证 → prime-agent (C34)，自动路由（见 skill-routing.md 的 C34 自动路由规则）

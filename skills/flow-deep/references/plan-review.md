@@ -139,3 +139,27 @@ Stage 3 完成
 - 半自动模式: Agent 完成审查后，必须等用户确认才继续
 - 每次只启动一个审查 Agent（不需要多个）
 - **Agent 生命周期（2026-08-28 补）**: 审查 Agent 返回报告后即 `TaskStop plan-reviewer` 关闭，不留 idle teammate——报告已落 findings/上下文，等待用户确认期间它无事可做
+
+## 原生对标（原 SKILL.md Stage 3.5 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+> **原生对标**: 对应 Claude Code 原生 `/review` 快速单次审查语义（单 Agent、广度优先 sanity check）。与 Stage 3.6（对应 `/code-review <level>` 分级多智能体审查）构成「单次快速 vs 分级多智能体」的二分心智模型。
+
+## Stage 3.5 执行步骤（原 SKILL.md 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+**行为**:
+1. 读取 Stage 3 生成的 task_plan.md 全部内容
+2. 启动一个独立 Agent（subagent_type: general-purpose, name: plan-reviewer）
+3. Agent 以 Staff Engineer 角色审查 6+3 个维度:
+   - 架构合理性 / 遗漏边界情况 / 安全风险 / 性能影响 / Plan 假设验证 / 可执行性
+   - [SDD] 如果 spec.md 存在: Coverage Gaps + Constitution Alignment + Cross-Artifact Consistency
+4. Agent 返回审查报告（APPROVED / APPROVED_WITH_NOTES / NEEDS_REVISION）
+5. **暂停，向用户展示审查报告** — 半自动: 等待用户确认
+6. 用户决策:
+   - APPROVED → 继续 Stage 3.6
+   - APPROVED_WITH_NOTES → 选择性采纳建议，更新 plan 后继续
+   - NEEDS_REVISION → 退回 Stage 3 修改 plan
+7. 审查结果写入 findings.md 的 Plan Review 章节

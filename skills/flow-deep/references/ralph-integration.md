@@ -271,3 +271,21 @@ flow-deep SKILL.md 中 Stage 5.7 的描述：
 - **session_id 隔离**: Ralph Loop 的 stop-hook 有 session_id 隔离逻辑，只拦截启动 Loop 的会话。但如果在 tmux 分屏中运行 Stage 4 Agent，确保 Stage 4 Agent 不在同一项目中触发 Ralph Hook。
 - **铁律适用**: Stage 5.7 中适用 IL-2（验证铁律）和 IL-3（调试铁律），见 `references/iron-laws.md` 引用规则表。
 - Ralph Loop 启动前必须确保 Stage 4 的所有 tmux 分屏已清理完毕，避免 Hook 拦截到其他会话。
+
+## 核心理念、行为步骤与参数（原 SKILL.md Stage 5.7 正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+**核心理念**: Ralph Loop 通过 Stop Hook 拦截会话退出，注入一次性固定 prompt（含初始历史摘要 + 自主状态获取指令），在 auto-iterate 外层包裹"不达目的不罢休"的强制机制。每轮 Ralph 迭代内部仍使用 auto-iterate 的 keep/revert 协议，不是替代而是增强。LLM 每轮自行从 progress.md 读取最新状态。
+
+**行为**:
+1. 检查 Ralph Loop 插件可用性（Stage 0 已标记 `ralph_loop_available`）
+2. 不可用 → 降级：提示用户手动启用或重启 auto-iterate
+3. 可用 → 构造一次性固定 prompt（含初始 TSV 历史 + "自行从 progress.md 读取最新状态"指令）
+4. 调用 `/ralph-loop` 启动循环，使用 `--completion-promise "FLOW_DEEP_COMPLETE"`
+5. 每轮 Ralph 迭代: 执行 auto-iterate → 运行 Stage 5 验证 → 达标则输出 `<promise>`
+6. 到达 `--ralph-max` 或达标 → 退出循环
+
+**参数**:
+- `--ralph-max N`: Ralph 总轮数（默认 10）
+- `--no-ralph`: 禁用 Ralph Loop

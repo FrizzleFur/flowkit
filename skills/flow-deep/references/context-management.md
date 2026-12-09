@@ -8,6 +8,7 @@
   - 文件模板
   - 更新规则
   - 恢复协议
+  - 迭代轮轻量档位
   - 大小控制
 - 触发条件
 - 主动 Checkpoint 与 Handoff 协议（Context Guard）
@@ -27,6 +28,8 @@
 - 与 /compact 的协作
 - 避免压缩的内容
 - 示例：Stage 2 完成后压缩
+- References 加载时序
+- Context Guard 阈值表（原 SKILL.md「上下文管理」正文）
 
 ## STATE.md 活记忆
 
@@ -53,6 +56,8 @@ Plan Dir: .plan/  # 或 .plan-feat-<name>/（多 feature 项目，参见 plannin
 Stage: [0-5 / completed]
 Phase: [current-phase-id / null]
 Status: [initializing / thinking / planning / executing / verifying / completed]
+Waiting on: [user / agent / external / none]  # 在等谁——由 Latest return 按下方「Waiting on 推导规则」推导，不凭感觉填
+Latest return: [none / DONE / DONE_WITH_CONCERNS / NEEDS_CONTEXT / BLOCKED]  # 最近一次 agent 回报的首行状态；本次运行还没有回报填 none
 Last Updated: [YYYY-MM-DD HH:MM]
 
 Progress: [N/M phases done, ~X%]
@@ -85,6 +90,19 @@ Auto Handoff: [disabled / enabled(YYYY-MM-DD HH:MM 用户选择)]
 Handoff Count: [N / max（默认 3，--handoff-max 调整）]
 ```
 
+### Waiting on 推导规则
+
+`Waiting on` 回答「现在在等谁」，恢复会话时一眼判断要不要找人。它是 `Latest return` 加当前事实的推导结果，不是印象：
+
+| 情况（自上而下，先命中先算） | Waiting on |
+|---|---|
+| 有等你裁定的事项：Plan 确认点、Taste Decision、Context Guard 弹窗、Plan Fallback 的确认；或 Latest return 是 BLOCKED / NEEDS_CONTEXT 且还没补上下文重新派发 | user |
+| 有 agent 正在运行（包括补了上下文重新派发的） | agent |
+| 在等外部系统：CI、网络、第三方服务 | external |
+| 其余 | none |
+
+写完 STATE.md 用脚本机检取值与一致性：`python3 <本技能目录>/scripts/check_state.py <plan-dir>/STATE.md`（退出码 1 会逐条列出原因）。
+
 ### 更新规则
 
 | 触发时机 | 更新区块 | 注意事项 |
@@ -92,9 +110,10 @@ Handoff Count: [N / max（默认 3，--handoff-max 调整）]
 | Stage 0-2 | (无 STATE.md) | 不创建文件。这些阶段快速且依赖对话上下文，中断时直接从对应 Stage 重做 |
 | Stage 3 完成 | Current Position, Stage 2 Conclusions, Phase Progress | 首次创建 STATE.md |
 | Stage 3.5 完成 | Phase Progress (Plan Review 结论) | 强制启用 |
-| Stage 3.6 完成 | Phase Progress (Panel Review 结论) | 默认启用 |
+| Stage 3.6 完成 | Phase Progress (Panel Review 结论) | 按任务分档启用 |
 | Stage 3.7 完成 | Phase Progress (agent_hints 摘要) | 仅代码任务触发 |
 | Stage 4 每个 Phase 完成 | Current Position, Phase Progress, Decisions Log | 记录该 Phase 的关键决策 |
+| 每次收到 agent 回报 | Current Position (Latest return, Waiting on), Blockers | 先改 Latest return，再按「Waiting on 推导规则」改 Waiting on；BLOCKED / NEEDS_CONTEXT 写进 Blockers |
 | Stage 5 完成 | Current Position (status), Blockers | 记录未通过项 |
 | Context Guard 保存（选项 a/b/d） | Session Continuity, Phase Progress | 必须写 Next Action；选项 b/d 额外生成 HANDOFF.md；选项 d 额外写 Auto Handoff / Handoff Count |
 | 执行后处理 | Current Position (completed), 清空 Next Action | 最终状态 |
@@ -106,6 +125,7 @@ Handoff Count: [N / max（默认 3，--handoff-max 调整）]
 
 1. **HANDOFF 入口**: 若用户以 HANDOFF.md 内容（或"读 .plan/HANDOFF.md"）开场，按其指引进入下述流程；恢复完成后可删除 HANDOFF.md（STATE.md 才是持久锚点）
 2. **读取** STATE.md 的 Current Position 和 Session Continuity
+   - `Waiting on` 为 user 时，恢复后的第一件事是把待裁定的事项重新摆给用户
 3. **展示** 给用户: "上次停在 Stage X Phase Y: [last action]。是否恢复?"
 4. **恢复路径**:
    - Stage 0-2 中断 → 从中断的 Stage 重新开始 (这些阶段快速且依赖上下文)
@@ -113,6 +133,18 @@ Handoff Count: [N / max（默认 3，--handoff-max 调整）]
    - Stage 4 中断 → 从 STATE.md 的 Phase Progress 继续 (执行结果已 git commit)
    - Stage 5 中断 → 直接重新验证
 5. **重新开始**: 备份 STATE.md → STATE.md.bak，重新走全流程
+
+### 迭代轮轻量档位（同任务后续轮 · 2026-09-26 审计加装）
+
+> 实测背景：wiki 建设任务第二/三轮（按 SOP 扩产模块页）四件套逐字节冻结、豁免 3.5/3.6，流程真实合理但**零留痕**——独立审计判「事实脱管」。本档位让扩产轮合法化而非脱管。
+
+同一任务的后续迭代轮（如 wiki 逐模块扩展、批量同类改动），经用户以明确指令授权（「继续第 N 模块」级）后，可豁免 Stage 2 全开 / 3.5 / 3.6，但**三件必备不可省**：
+
+1. **Goal Contract 增量节**：spec.md 追加本轮目标（哪怕三行——轮次、对象、完成标准）
+2. **验证断言落盘**：命令与输出记入 findings.md（禁止只留对话/STATE 一行——「做了但没落盘」在审计中等于证据链断裂）
+3. **授权留痕一行**：findings/STATE 记「本轮按迭代轮轻量档位走，授权来源 = 用户 <原话>，豁免 2/3.5/3.6」
+
+另：tmux 真进程子代理（split-window + claude CLI 形态）与主会话共享 .plan/ 时的写入协调——**先读后写或限定追加区**，禁止盲写整文件（多写者并发覆盖隐患）。
 
 ### 大小控制
 
@@ -145,7 +177,7 @@ STATE.md 必须 < 80 行。如果超过:
 每个 Stage / Phase 完成点运行（Stage 3 起与下方「更新规则」表的 STATE.md 更新时机同步；Stage 0-2 边界单独执行，此时尚无 STATE.md）：
 
 ```bash
-python3 ~/.claude/skills/flow-deep/scripts/check_context.py --threshold 70
+python3 <本技能目录>/scripts/check_context.py --threshold 70
 ```
 
 - 原理：读取当前会话 transcript（`~/.claude/projects/<cwd-key>/<session>.jsonl`）最后一条 assistant 消息的 usage（input + cache_read + cache_creation + output），除以窗口大小。这是 Claude Code 汇报的真值，非估算。
@@ -206,7 +238,7 @@ tmux new-window -n "handoff-<run-id>-g<N>" -c "$PWD" \
 - `-c "$PWD"`: tmux 新窗口默认目录可能不是当前 pane 的 cwd，显式锚定项目目录
 - HANDOFF.md 即新会话的初始 prompt，其"必读文件"清单触发恢复协议
 
-**bypassPermissions 统一（2026-09-14 实测后用户决策）**: spawn 命令加 `--permission-mode bypassPermissions`，与 SKILL.md「Handoff Relay」节同款——理由同源: 续接会话执行的是原会话已授权工作，逐项再弹等于让用户重复点头。实测依据（2026-09-14，v2.1.268 headless 对照）: 无 flag 时续接会话落 acceptEdits（继承 defaultMode），工作目录外写文件被权限层拦截；带 flag 后 transcript `permissionMode=bypassPermissions`、目录外放行。`--dangerously-skip-permissions` 与本 flag 实测等效（transcript 同落 bypassPermissions），选用本 flag 因语义精确且无「仅推荐无网沙箱」警告语。bypass 只免权限弹窗不免 workspace trust 弹窗，pretrust 预信任仍是必要前置（见 SKILL.md Handoff Relay 节）。选 tmux 而非 headless 的原因相应更新: 新会话是用户可见可交互的真会话，异常时可人工接管（权限确认不再是 tmux 的存在理由）。
+**bypassPermissions 统一（2026-09-14 实测后用户决策）**: spawn 命令加 `--permission-mode bypassPermissions`，与下文「交接即续接（Handoff Relay）」一段同款——理由同源: 续接会话执行的是原会话已授权工作，逐项再弹等于让用户重复点头。实测依据（2026-09-14，v2.1.268 headless 对照）: 无 flag 时续接会话落 acceptEdits（继承 defaultMode），工作目录外写文件被权限层拦截；带 flag 后 transcript `permissionMode=bypassPermissions`、目录外放行。`--dangerously-skip-permissions` 与本 flag 实测等效（transcript 同落 bypassPermissions），选用本 flag 因语义精确且无「仅推荐无网沙箱」警告语。bypass 只免权限弹窗不免 workspace trust 弹窗，pretrust 预信任仍是必要前置（见 SKILL.md Handoff Relay 节）。选 tmux 而非 headless 的原因相应更新: 新会话是用户可见可交互的真会话，异常时可人工接管（权限确认不再是 tmux 的存在理由）。
 
 无 tmux 降级: 打印单条命令 `claude --permission-mode bypassPermissions "$(cat <plan-dir>/HANDOFF.md)"` 由用户执行，其余动作（五件套 + 计数 + 报告）不变。
 
@@ -219,6 +251,8 @@ tmux new-window -n "handoff-<run-id>-g<N>" -c "$PWD" \
 2. 可拆性 ✓ — 全部挂在现有边界检查点，未新增 Stage；脚本层零新增（check_context.py 参数复用）
 3. 可跳过性 ✓ — 不选 d 即永不自动；`--no-auto-handoff` 随时退出；`--handoff-max` 防失控
 4. 控制权 ✓ — 自动化进入点 = 用户显式选择时刻；宪法 #4 为修订而非推翻（见顶部决议记录）
+
+**交接即续接（Handoff Relay, 2026-09-14 加装）**: 「保存并交接」分支在 HANDOFF.md 落盘**之后**追加一问——「立即开新会话续接？」。用户选「是」才执行（控制权在用户：交接是点头过的，开新会话是新的动作，不能替用户决定；宪法第 3/4 问依据）。执行序: ①`bash <技能根目录>/multi-agent/scripts/pretrust-cwd.sh <仓根>`（防新会话 trust 弹窗）②在 tmux（`[ -n "$TMUX" ]` 判定）则 `tmux new-window -n <feature> 'cd <仓根> && claude --permission-mode bypassPermissions "继续上次任务: 先读 HANDOFF.md, 再 /flow-deep 恢复"'`——`claude "<初始指令>"` 位置参数启动 TUI 即自动发送，新会话是用户可见可交互的真会话; **bypassPermissions 的理由**: 续接会话执行的是原会话已授权过的工作（HANDOFF 里的动作都是既定项），逐项再弹权限等于让用户把刚点过的头再点一遍; 但 bypass 只免权限弹窗**不免 workspace trust 弹窗**（pretrust 仍是必要步骤，见 multi-agent 经验）; 保守用户可去掉该 flag 退回交互确认; 无 tmux 则**打印等价命令让用户自贴**（不开系统终端窗口——越权，环境自适应同 multi-agent 降级哲学）。初始指令双保险设计: 自然语言「先读 HANDOFF.md」保证诊断/纪律/队列必被加载（恢复协议的 STATE.md 只含位置不含这些），skill 触发词交由 description 兜底。禁用: `--no-relay`。全自动 Stop hook 版（会话结束检测 HANDOFF mtime 自动 spawn）为 L2 挂账，未过宪法四问前不实施。
 
 ### HANDOFF.md 模板（选项 b 生成，写入 `<plan-dir>/HANDOFF.md` 并在终端展示全文）
 
@@ -424,3 +458,46 @@ checkpoint:
 ```
 
 **压缩率**: ~73%
+
+## References 加载时序
+
+> 本节 2026-12-08 补入：SKILL.md 一直指向本节，但本文件里原先没有。下表按 SKILL.md 各章节对 references 的引用整理；SKILL.md 的引用变了，这张表要同步改。
+
+| 读取时机 | 要读的 references |
+|---|---|
+| 触发时 | 只读 SKILL.md 本体，references 按需读取，不要一次性加载 |
+| 执行流程开头（无交互通道或依赖缺失时） | `degraded-environment.md`（环境降级协议） |
+| 前置处理（同一任务的后续迭代轮） | `context-management.md`（迭代轮轻量档位） |
+| Stage 0 | `capability-registry.md`（含关键能力检测命令）、`dependencies.md` |
+| Stage -1 | `distillation.md`（与 auto-skill 的关系） |
+| Stage 0.5 | `goal-contract.md`（目标契约必须包含的字段与模板） |
+| Stage 1 | `spec-template.md`（存在时，用于生成结构化 spec） |
+| Stage 1.5 | `clarify-checklist.md`（含 Stage 1.5 需求探索） |
+| Stage 2 | `capability-registry.md`（第 6 维能力规划）、`clarify-checklist.md`（2d 结构化消歧） |
+| Stage 3 | `plan-quality.md`（含规划要点）、`context-management.md`、`constitution-checklist.md`（存在时）；`--plan-mode` 路径加 `plan-approval.md`；多仓任务加 `multi-repo-toolchain.md` |
+| Stage 3.5 | `plan-review.md`（含执行步骤） |
+| Stage 3.6 | `panel-review.md`（含执行步骤） |
+| Stage 3.7 | `code-planning.md` |
+| Stage 4 | `skill-routing.md`、`fallback-protocol.md`、`stage4-dispatch.md` |
+| Stage 4 执行全程与收尾 | `iron-laws.md`（执行器 fail-fast 纪律） |
+| 各 Stage 边界 | `context-management.md`（Context Guard 阈值表与 STATE.md 更新规则） |
+| Stage 5.7 | `ralph-integration.md` |
+| Stage 5.8 | `distillation.md` |
+| 修改本技能或评审新增提案时 | `design-decisions.md`（已否决清单、待裁定项、跨代模型消融审计惯例） |
+| 按需 | `workflow-script-patterns.md`（SKILL.md 只在依赖清单末尾列出，未绑定阶段） |
+
+SKILL.md 当前未引用的文件（沿用原状，未处理）: `gsd-intel.md`、`gsd-map-codebase.md`、`gsd-parallel-work.md`、`gsd-project-init.md`、`todo-gsd-vs-multiagent.md`。
+
+## Context Guard 阈值表（原 SKILL.md「上下文管理」正文）
+
+> 2026-12-08 瘦身时从 SKILL.md 原文移入，内容未改。
+
+| 检查点 | 阈值 | 动作 |
+|--------|------|---------|
+| Stage / Phase 边界（脚本实测） | > 70% | AskUserQuestion: 保存并继续 / 保存并交接（生成 HANDOFF.md 给下一个 agent）/ 跳过 |
+| Stage 2 后 | > 65% | 压缩 ST 输出为摘要 |
+| Stage 3.7 后 | > 70% | 压缩代码级计划为 agent_hint 摘要 |
+| Stage 4 每个 Agent 后 | > 75% | 压缩中间结果 |
+| 任意时刻 | > 85% | 警告用户，建议 `/compact` |
+
+**机械化护栏（2026-09-14 加装，起因：本会话 85% 全程未触发的事故复盘）**: UserPromptSubmit hook（`<本技能目录>/scripts/context_guard_hook.py`，settings.json 已注册）在每次用户输入时自动运行检测并超阈值注入警告——上表「Stage/Phase 边界运行」仍保留作第二道（hook 会静默失败，不阻塞输入，去抖 5pp）。**窗口校准纪律（必修）**: 脚本输出 `needs_calibration=true`（窗口来自模型名推断）时，百分比为猜测值——真实窗口经 API 速率头只对 CC 运行时可见（状态栏 Context 行即据此渲染）。实测案例：GLM 端点 `[1m]` 推断 1M，真实 ≈490K，同一会话脚本报 41.7% 而状态栏 85%。凡 needs_calibration=true：以状态栏为准；差异 >15pp 时立即 `export FLOWKIT_CONTEXT_WINDOW=<tokens_used÷状态栏%>` 校准。
