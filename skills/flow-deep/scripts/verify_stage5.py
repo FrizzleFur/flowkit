@@ -363,9 +363,9 @@ def decide(state):
         return {"status": "DONE", "action": "finish", "reason": "all-checks-passed"}
     if state["waiting_for_input"]:
         return {"status": "BLOCKED", "action": "wait", "reason": "missing-input"}
-    if state["attempts"] >= state["max_attempts"]:
-        return {"status": "PARTIAL", "action": "finish", "reason": "budget-exhausted"}
     if state["has_safe_repair"]:
+        if state["attempts"] >= state["max_attempts"]:
+            return {"status": "PARTIAL", "action": "finish", "reason": "budget-exhausted"}
         return {"status": "PARTIAL", "action": "continue", "reason": "repair-failed-check"}
     return {"status": "PARTIAL", "action": "finish", "reason": "missing-evidence"}
 
@@ -580,6 +580,7 @@ def run_checks(args, record, scope, checks):
     run = {"run_id": scope["runId"], "check_id": check_id, "recorded_at": now(), "scope": scope, "mode": "shadow",
            "checks": rows, "evidence": observations, "details": details, "inputs": flags,
            "required_checks_passed": not unmet, "decision": decision, "reason_checks": affected,
+           "waiting_for": sorted(set(args.waiting_for)),
            "unresolved_writes": sorted(pending)}
     record["runs"].append(run)
     remember_writes(record, scope, pending)

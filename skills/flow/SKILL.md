@@ -415,7 +415,7 @@ Stage 4 完成后执行三层清理: 即时清理（Agent completed → shutdown
 
 **调用**: `superpowers:verification-before-completion`（通过 Skill tool 加载完整技能）
 
-> 完整验证协议（含行为步骤、铁律、证据要求）见 `references/stage5-verification.md`
+> 见 `references/stage5-verification.md`。有已确认的必验项表时按共享宿主策略取证与判定；绑定后只由选定入口准入修复，5.5/5.7 不再独立续跑。
 
 **铁律**: No completion claims without fresh verification evidence. 禁止 "should work"、"probably"。
 

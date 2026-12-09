@@ -5,6 +5,7 @@ FlowKit 全量版本历史。格式遵循 [Keep a Changelog](https://keepachange
 ## [Unreleased]
 
 ### flow-deep
+- 新增 **flow 与 flow-deep 的宿主验收闸门**。显式命令、CI 与 Claude Stop 读取同一判定，每次任务固定一个续跑入口；同一检查重复投递只批准一次。人工验收可用指定人员的签名核对。
 - 新增 **flow-deep 的 Stage 5 影子验收**。施工前确认必验项并记录基线，复验时同时保留助手证据表与程序判定。原始命令输出、人工确认和本次业务回执分别可查，外部写入结果未知时只查单。
 - **并线：12 月版并入主干**（2026-12-10）—— 两条线从 2026-09-09 起各自演进，这次以 12 月版为底，主干此后的加装（Context Guard 机械化、交接即续接、环境降级协议、迭代轮轻量档位、裁定写回、执行器 fail-fast、自审落盘）逐块移入；长段落原文进 references、SKILL.md 留指针。为什么：互相缺对方的改动，再不并只会越差越远。结果：SKILL.md 498 行 / 19,769 字符（红线 500 / 20,000）；两边独有的行除 11 行有意改写外逐字保留；单测 104 个全过
 - 新增 **Mandate 与回报四态**（Stage 4 外派骨架）—— 外派 prompt 不手写约束，Mandate 块由 `scripts/mandate.py` 从 Goal Contract 生成，一票否决项随块下发；回报首行取 `DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED` 之一，正文 300 字以内、长内容落盘附路径；高风险、UI、兼容交付另派全新上下文的独立 Evaluator 核验。为什么：手写约束会漏、会走样
