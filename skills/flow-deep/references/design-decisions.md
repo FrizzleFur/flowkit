@@ -40,7 +40,7 @@
 |---|---|---|---|
 | 1 | 全量单测 | `python3 -I -m unittest discover -s <技能根目录>/flow-deep/tests` | 脚本行为、体量红线、`test_surface.py`（引用完整性与 description 表面不变量） |
 | 2 | 体量红线 | `SKILL.md` ≤ 500 行且 ≤ 20,000 字符（`test_skill_size.py`） | 不越过压缩后的截断线与 FlowKit 宪法线 |
-| 3 | FlowKit lint | 运行 FlowKit 仓的 `lint_flowkit.py`（在仓根的 scripts 目录下）（按 `<root>/skills/*` 布局，需临时根目录 + 软链接） | 废弃 API、registry 一致性、宪法线 |
+| 3 | FlowKit lint | 运行 FlowKit 仓的 `lint_flowkit.py`（在仓根的 scripts 目录下；技能不在仓内 `skills/` 下时，按 `<root>/skills/*` 布局搭临时根目录 + 软链接） | 废弃 API、registry 一致性、宪法线 |
 | 4 | 评分器自检 | `python3 -I <技能根目录>/flow-deep/eval/harness.py selftest` | 评分器先在已知正反样本上实测，再用于两版 |
 | 5 | 行为对照 | 改了 references 里的行为规则时，用 `eval/harness.py` 跑受影响场景的新旧对照，每版至少 3 轮（`pass^k` 口径：k 轮全过才算稳定通过） | 证明新规则真的改变了子代理行为、且既有行为不退化 |
 | 6 | 触发评测 | 改了 description 时，用 `eval/harness.py trigger-prompt` 跑 `eval/trigger_messages.json` 的开发集（dev）与留出集（heldout），每版 3 轮 | 证明触发命中与拒绝都没有漂移；留出集防过拟合 |

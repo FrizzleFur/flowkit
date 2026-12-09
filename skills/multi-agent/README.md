@@ -152,6 +152,6 @@ Step 2: 任务分析 → 功能开发, 中等复杂度
 
 | 关系 | 说明 |
 |------|------|
-| 被 flow / flow-deep 调用 | 两者的 Stage 4（并发执行）默认调用本 skill（flow SKILL.md:L67、flow-deep SKILL.md:L60）；flow-deep 的 Execution Router 以「2+ 独立子任务可并行、不需要复杂控制流」为选择条件，并直接沿用本 skill 的规模档位与并发硬约束（flow-deep SKILL.md:L478-489）。导览见 ../flow-deep/README.md |
+| 被 flow / flow-deep 调用 | 两者的 Stage 4（并发执行）默认调用本 skill（flow SKILL.md:L67、flow-deep SKILL.md:L347）；flow-deep 的 Execution Router 以「2+ 独立子任务可并行、不需要复杂控制流」为选择条件，并直接沿用本 skill 的规模档位与并发硬约束（flow-deep SKILL.md:L349）。导览见 ../flow-deep/README.md |
 | auto-skill 经验闭环 | 本 skill 依托 auto-skill 的跨技能经验记忆层沉淀实测教训——SKILL.md 内大量以日期标注的校准条目（如 2026-08-21 跳过检测踩坑、2026-08-24 并发二次校准、2026-09-01 trust 弹窗实测）即该闭环的产出 |
 | 开源发布副本 | https://github.com/FrizzleFur/flowkit |

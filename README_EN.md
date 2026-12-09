@@ -244,14 +244,17 @@ When execution hits unexpected issues, the first question is not "how do I fix t
 
 | Aspect | `/flow` | `/flow-deep` |
 |--------|---------|--------------|
-| Superpowers check | — | Forced ON |
+| Superpowers check | — | Forced ON, cannot skip |
+| Goal Contract | — | Forced (Stage 0.5; minimal contract allowed for low-risk tasks) |
 | Deep thinking | Optional (`--think`) | Forced (ST + Mermaid + 3-role discussion) |
-| Plan Mode | Default ON, can disable | Cannot disable |
+| Plan Mode | Default ON (`--strict-plan`), can disable | Not entered by default (in-conversation confirmation); `--plan-mode` enters it |
 | Plan Review | Optional (`--plan-review`) | Forced |
-| Panel Review | — | Default ON (3-5 roles) |
-| TDD injection | Optional (`--tdd`) | Auto-injected |
+| Panel Review | — | Tiered by task: ON by default for multi-domain or irreversible high-risk changes, skipped for single-domain routine work |
+| TDD injection | Optional (`--tdd`) | Auto-injected (single-agent TDD by default) |
 | Verification | Can skip (`--no-verify`) | Cannot skip |
 | Ralph Loop | Manual (`--ralph`) | Auto-triggers when iterations exhausted |
+
+See the [flow-deep README](skills/flow-deep/README.md) for details and sources.
 
 ## Quick Start
 

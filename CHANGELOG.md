@@ -5,6 +5,14 @@ FlowKit 全量版本历史。格式遵循 [Keep a Changelog](https://keepachange
 ## [Unreleased]
 
 ### flow-deep
+- **并线：12 月版并入主干**（2026-12-10）—— 两条线从 2026-09-09 起各自演进，这次以 12 月版为底，主干此后的加装（Context Guard 机械化、交接即续接、环境降级协议、迭代轮轻量档位、裁定写回、执行器 fail-fast、自审落盘）逐块移入；长段落原文进 references、SKILL.md 留指针。为什么：互相缺对方的改动，再不并只会越差越远。结果：SKILL.md 498 行 / 19,769 字符（红线 500 / 20,000）；两边独有的行除 11 行有意改写外逐字保留；单测 104 个全过
+- 新增 **Mandate 与回报四态**（Stage 4 外派骨架）—— 外派 prompt 不手写约束，Mandate 块由 `scripts/mandate.py` 从 Goal Contract 生成，一票否决项随块下发；回报首行取 `DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED` 之一，正文 300 字以内、长内容落盘附路径；高风险、UI、兼容交付另派全新上下文的独立 Evaluator 核验。为什么：手写约束会漏、会走样
+- 新增 **面板评审分档启用**（Stage 3.6）—— 单专业域常规任务跳过多角色面板，跨两个以上专业域用 `basic` 3 席，不可逆高风险用 `advanced` 5 席；`--panel-depth` / `--panel-roles` / `--no-panel` 仍可显式指定。为什么：把独立审查的预算花在真正承重的边界上，不在常规单域任务上叠加两道停顿
+- 新增 **三个机检脚本**（`scripts/`）—— `check_state.py` 校验 STATE.md 的 `Status` / `Waiting on` / `Latest return` 及其一致性；`check_test_diff.py` 检测测试断言被削弱的七类信号；`dream_audit.py` 对 auto-skill 经验库做只读体检。为什么：这三条原是提示词规则，靠模型自觉会漏
+- 新增 **技能自带单测与评测器**（`tests/`、`eval/`）—— 10 个测试文件覆盖各脚本、`SKILL.md` 体量红线与模型可见表面不漂移（`test_surface.py`）；`eval/harness.py` 做行为对照、触发评测与评分器自检。为什么：改技能之后要能证明「新规则真的改变了行为、既有行为不退化」
+- 新增 **修改本技能后的回归清单**（`references/design-decisions.md`）—— 七项：单测、体量红线、lint、评分器自检、行为对照、触发评测、期望值预登记；同文件列出已否决的新增项。为什么：谁改契约，谁带测试
+- 重构 **SKILL.md 瘦身**（references）—— 细则段落只搬不改句地移入 `references/`（并线后新增的参考文件：`design-decisions.md`、`distillation.md`、`stage4-dispatch.md`、`plan-approval.md`、`dependencies.md`、`degraded-environment.md`），`SKILL.md` 从 754 行降到 498 行。为什么：体量逼近压缩线时，规则会在最需要的时候被截断
+- 修复 **description 触发口径**（frontmatter）—— 去掉流程摘要、补触发词，支付 / 认证 / 安全类改动加上「复杂」限定。为什么：避免把简单任务也拉进全量管道
 - 新增 **Context Guard 机械化**（2026-09-14 事故复盘）—— UserPromptSubmit hook（`scripts/context_guard_hook.py`，settings.json 已注册）每次用户输入自动检测容量并超阈值注入警告：静默失败不阻塞、去抖 5pp、阈值 `FLOWKIT_CONTEXT_GUARD_THRESHOLD` 可调；check_context.py 新增 `needs_calibration` 字段（窗口来自模型名推断时亮明猜测身份——实测 GLM `[1m]` 推断 1M 而真实 ≈490K，同一会话 41.7% vs 85%）；SKILL.md 补窗口校准纪律（以状态栏为准，差异 >15pp 即 `export FLOWKIT_CONTEXT_WINDOW` 校准）。验证：resume 后实测注入预警 79.8%；README/README_EN「Auto Handoff」节同步机制描述（hook 化 + 窗口校准入设计点，四条→六条）
 
 ### 仓库基础设施
