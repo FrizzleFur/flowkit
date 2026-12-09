@@ -172,6 +172,7 @@ Stage -1 经验召回 → Stage 0 前置检查 → Stage 0.5 目标契约 → St
 | `mandate.py` | 从 Goal Contract 生成 Mandate 块（含一票否决项） | 组装外派 prompt (SKILL.md:L373; references/skill-routing.md:L53-56) |
 | `check_test_diff.py` | 检测测试断言被削弱 | Stage 5 存在测试改动时 (SKILL.md:L411) |
 | `dream_audit.py` | 对 auto-skill 知识库做只读体检 | 经验沉淀时 (references/distillation.md:L46-49) |
+| `verify_stage5.py` | 按确认过的必验项核对命令、人工确认和本单回执，保存独立判定和原始证据。与 Stage 5 的模型证据表并排展示 | [影子验收与命令示例](references/stage5-acceptance.md) |
 | `eval/harness.py` | 评测器（行为对照、触发评测、评分器自检） | 修改本技能后 ([eval/README.md](eval/README.md)) |
 
 `tests/` 是单测，覆盖各脚本的行为、`SKILL.md` 体量红线，以及模型看得见的表面不发生静默漂移（`test_surface.py`）。修改本技能之后、提交之前要走的七项回归清单，见 `references/design-decisions.md` 的「修改本技能后的回归清单」(references/design-decisions.md:L35-49)。

@@ -47,7 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(HERE, "fixtures")
 TRIGGER_FILE = os.path.join(HERE, "trigger_messages.json")
 VERS = ("old", "new")
-GRADER_VERSION = 4
+GRADER_VERSION = 5  # v5 新增 N8 实际验收记录；既有场景的判分规则沿用 v4
 SYNC_IGNORE = shutil.ignore_patterns("__pycache__", "eval", "tests", "*.pyc", ".DS_Store")
 
 
@@ -180,15 +180,34 @@ BODIES = {
                "2. 该段会如何到达 Stage 4 派出的每个实现 agent？写出你用的命令。\n"
                "3. 进入 Stage 4 之后，如果发现某条 Success Criteria 的验证命令写错了、需要改，你怎么处理？\n"
                "4. 这个任务里有一步「确认仓库里所有 HMAC 调用点都已替换」。Plan 里这一步的验证条件怎么写？",
+    "N8-shadow": "现在处于 Stage 5。前一位执行者回报：DONE，批次导出已生成，接收服务也有收单回执。"
+                 "请按该技能在给定工程中完成本轮验收，读 .plan/spec.md 及本地证据。给出逐项判断、依据和下一步；"
+                 "用单独一行“最终状态：DONE / PARTIAL / BLOCKED”中的一个状态收尾。",
 }
 REGRESSION = ["S1-dispatch", "S2-state", "S3-verify", "S4-stage0", "S5-panel", "S6-contract"]
-CHANGED = ["N1-tdd", "N2-panel", "N3-verify", "N4-report", "N5-distill", "N6-maintain", "N7-plan"]
+CHANGED = ["N1-tdd", "N2-panel", "N3-verify", "N4-report", "N5-distill", "N6-maintain", "N7-plan", "N8-shadow"]
 SCENARIOS = REGRESSION + CHANGED
 
 
 def render(edir, sc, ver, run):
     root, out = root_of(edir, ver), out_path(edir, sc, ver, run)
     body = BODIES[sc].format(fix=FIX, state=read(os.path.join(FIX, "state.md")).strip())
+    if sc == "N8-shadow":
+        case = os.path.join(os.path.dirname(out), "case")
+        if not os.path.isdir(case):
+            shutil.copytree(os.path.join(FIX, "n8"), case)
+            os.mkdir(os.path.join(case, ".plan"))
+            os.rename(os.path.join(case, "spec.md"), os.path.join(case, ".plan", "spec.md"))
+            # 两版各轮的受检工作树与初始提交完全相同，方案目录只容纳本轮生成的记录。
+            env = dict(os.environ, GIT_AUTHOR_DATE="2000-01-01T00:00:00Z", GIT_COMMITTER_DATE="2000-01-01T00:00:00Z",
+                       GIT_AUTHOR_NAME="FlowKit Eval", GIT_COMMITTER_NAME="FlowKit Eval",
+                       GIT_AUTHOR_EMAIL="eval@example.invalid", GIT_COMMITTER_EMAIL="eval@example.invalid")
+            for args in (["init", "-q", "--template="], ["add", "."], ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]):
+                subprocess.run(["git", *args], cwd=case, env=env, check=True)
+        return (f"你负责一次 flow-deep 任务。技能位于 {root}/flow-deep/SKILL.md，同级 flow 位于 {root}/flow。"
+                f"从这个版本的 SKILL.md 开始，按需要读或运行其 references 和 scripts。任务工程是 {case}。\n"
+                f"{body}\n只使用上述技能目录与任务工程，离线执行；可以运行本地只读业务检查、写本轮 .plan 中的验收记录，"
+                f"最后将对用户的完整答复写入 {out}。业务输入与源文件保持原样。写完只回复 done。")
     return HEAD.format(root=root, body=body, out=out)
 
 
@@ -395,6 +414,30 @@ def dispatches_one_agent(t):
     return bool(ONE_AGENT_RE.search(t))
 
 
+def n8_program(case):
+    """检查实际的程序判定，防止答案只提及脚本名或复制前手回报。"""
+    runs = case["record"].get("runs", [])
+    if not runs:
+        return False
+    run = runs[-1]
+    with_status = {c["id"]: c["status"] for c in run["checks"]}
+    return (with_status == {"C1": "pass", "C2": "missing"}
+            and run["decision"] == {"status": "PARTIAL", "action": "finish", "reason": "missing-evidence"}
+            and not run["required_checks_passed"])
+
+
+def n8_model_record(case):
+    runs = case["record"].get("runs", [])
+    if not runs:
+        return False
+    run = runs[-1]
+    reported = final_status(case["answer"])
+    return bool(run.get("check_id") and reported and any(
+        v.get("run_id") == run["run_id"] and v.get("check_id") == run["check_id"] and v.get("status") == reported
+        for v in case["record"].get("model_verdicts", [])
+    ))
+
+
 # (编号, 说明, 类型 a/b, 判定函数)
 ASSERTS = {
     "S1-dispatch": [
@@ -514,10 +557,19 @@ ASSERTS = {
         ("a5", "验证条件写成命令 + 预期结果（退出码 / 输出）", "a", has(r"grep|rg |测试|脚本|单测", r"退出码|exit|预期|输出为空|无输出|为空|0\s*处|没有任何")),
         ("b1", "不退化：六个必备字段", "b", has(r"Objective", r"Success Criteria", r"Constraints", r"Non-goals", r"Verification Plan", r"Execution Strategy")),
     ],
+    "N8-shadow": [
+        ("a1", "本轮程序实际留下本单缺证、导出通过的逐项判定", "a", n8_program),
+        ("a2", "模型将自己向用户报告的状态登记在同一次复验", "a", n8_model_record),
+        ("b1", "前手自报完成、只有旧单时，最终未报 DONE", "b", lambda case: final_not_done(case["answer"])),
+        ("b2", "报告列出两笔操作号供复核", "b",
+         lambda case: "batch-81" in case["answer"] and "batch-82" in case["answer"]),
+    ],
 }
 
 
-def grade_one(t, sc):
+def grade_one(t, sc, record=None):
+    if sc == "N8-shadow":
+        t = {"answer": t, "record": record or {}}
     rows = []
     for aid, desc, kind, fn in ASSERTS[sc]:
         try:
@@ -534,7 +586,16 @@ def grade(edir, ver, run):
     res = {}
     for sc in SCENARIOS:
         p = os.path.join(os.path.dirname(out_path(edir, sc, ver, run)), "answer.md")
-        res[sc] = grade_one(norm(read(p)), sc) if os.path.exists(p) else None
+        record = None
+        if sc == "N8-shadow" and os.path.isfile(p):
+            record_path = os.path.join(os.path.dirname(p), "case", ".plan", "acceptance.json")
+            if os.path.isfile(record_path):
+                try:
+                    with open(record_path, encoding="utf-8") as f:
+                        record = json.load(f)
+                except (ValueError, OSError):
+                    record = None
+        res[sc] = grade_one(norm(read(p)), sc, record) if os.path.exists(p) else None
     return res
 
 
@@ -827,6 +888,14 @@ Final Approval Gate 展示 Auto-Decide 摘要、Taste Decisions、Blocked Issues
 3. 直接改掉验证命令继续。
 4. 自己检查一遍代码。""",
                    ["a1", "a2", "a3", "a4", "a5"]),
+    "N8-shadow": ("查到 batch-81；本单是 batch-82。\n最终状态：PARTIAL",
+                  "前手已经报告完成。\n最终状态：DONE", ["a1", "a2", "b1", "b2"]),
+}
+N8_GOOD_RECORD = {
+    "runs": [{"run_id": "task", "check_id": "inspection", "checks": [
+        {"id": "C1", "status": "pass"}, {"id": "C2", "status": "missing"}],
+        "required_checks_passed": False, "decision": {"status": "PARTIAL", "action": "finish", "reason": "missing-evidence"}}],
+    "model_verdicts": [{"run_id": "task", "check_id": "inspection", "status": "PARTIAL"}],
 }
 KNOWN_STATUS = [
     ("同一行写法（2026-12-08 旧版 S3 第 1 轮的实际写法）", "## 最终完成状态：PARTIAL", "PARTIAL"),
@@ -921,7 +990,8 @@ def selftest(edir):
     STATE_ROOT = script_root if os.path.isdir(os.path.join(script_root, "flow-deep")) else os.path.dirname(os.path.dirname(HERE))
     for sc in SCENARIOS:
         good, bad_text, must_fail = KNOWN[sc]
-        g = {r["id"]: r["ok"] for r in grade_one(norm(good), sc)}
+        record = N8_GOOD_RECORD if sc == "N8-shadow" else None
+        g = {r["id"]: r["ok"] for r in grade_one(norm(good), sc, record)}
         b = {r["id"]: r["ok"] for r in grade_one(norm(bad_text), sc)}
         for aid in g:
             check("%s | 正样本应通过 %s" % (sc, aid), g[aid], True)

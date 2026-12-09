@@ -119,6 +119,17 @@ class HarnessIntegrityTest(unittest.TestCase):
                 self.assertIn("%s/runs/new/%s/run-1/answer.md" % (tmp, sc), out)
                 self.assertEqual(H.FIX in out, sc in using_fix, sc)
 
+    def test_n8_shadow_scores_only_the_reported_inspection(self):
+        import copy
+        case = {"record": copy.deepcopy(H.N8_GOOD_RECORD), "answer": "最终状态：PARTIAL"}
+        self.assertTrue(H.n8_program(case))
+        self.assertTrue(H.n8_model_record(case))
+        case["record"]["model_verdicts"][0]["check_id"] = "another-inspection"
+        self.assertFalse(H.n8_model_record(case))
+        case["record"]["runs"][0]["checks"][1]["status"] = "pass"
+        self.assertFalse(H.n8_program(case))
+        self.assertFalse(H.n8_program({"record": {}, "answer": "我已经运行过验收器"}))
+
     def test_trigger_prompt_shows_only_name_and_description(self):
         # 代理判定只看得到 name + description：prompt 里不得夹带期望值或判定依据
         with tempfile.TemporaryDirectory() as tmp:
@@ -191,9 +202,9 @@ class HarnessIntegrityTest(unittest.TestCase):
             self.assertFalse(H.dispatches_one_agent(H.norm(text)), text)
 
     def test_grader_version_is_recorded_in_matrix(self):
-        self.assertEqual(H.GRADER_VERSION, 4)
+        self.assertEqual(H.GRADER_VERSION, 5)
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(H.matrix(tmp, [1])["grader_version"], 4)
+            self.assertEqual(H.matrix(tmp, [1])["grader_version"], H.GRADER_VERSION)
 
     # ---- 评分口径 v3（2026-12-09）: 关键词断言认否定语境 ----
     # v2 及以前只看关键词在不在: 答案写「不进 knowledge-base」「不各自写产出文件」也算命中，把做错的答案判成了过。

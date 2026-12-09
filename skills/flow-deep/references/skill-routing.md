@@ -47,6 +47,8 @@
 
 ## 通用外派骨架（所有 agent 类型适用，含 research / documentation）
 
+首次派发执行任务前，主助手按 references/stage5-acceptance.md 为已确认的契约记录基线，同一任务沿用该基线。
+
 每个外派 prompt 按下面四段组装；下面的各类模板只替换第 3 段：
 
 1. **技能加载指令**（见「核心原则」）

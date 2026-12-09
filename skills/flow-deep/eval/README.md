@@ -26,8 +26,8 @@ eval/
 H=<技能根目录>/flow-deep/eval/harness.py
 E=<eval-dir>                      # 也可用环境变量 FLOW_DEEP_EVAL_DIR
 
-python3 -I $H sync old <旧版仓库根> --eval-dir $E     # 复制技能快照；不含 eval/、tests/，子代理看不到断言
-python3 -I $H sync new <新版仓库根> --eval-dir $E
+python3 -I $H sync old <旧版仓库>/skills --eval-dir $E     # 复制技能快照；不含 eval/、tests/，子代理看不到断言
+python3 -I $H sync new <新版仓库>/skills --eval-dir $E
 
 python3 -I $H selftest --eval-dir $E                  # 评分器先过已知正反样本；不符即退出码 1
 
@@ -39,6 +39,22 @@ python3 -I $H matrix 1 2 3 --eval-dir $E --json $E/matrix.json     # 逐断言�
 python3 -I $H trigger-prompt old 1 dev --eval-dir $E
 python3 -I $H trigger-prompt new 1 heldout --eval-dir $E
 python3 -I $H trigger-grade dev --eval-dir $E --json $E/trigger-dev.json
+```
+
+## N8 的 Stage 5 验收对照
+
+`prompt N8-shadow` 为每版每轮建立独立的本地 Git 工程，包含同一份契约、导出文件和接收服务的测试回执。执行者收到前手的完成汇报，按分配到的技能版本核查工程并写出本轮答复。工程只有本地只读检查，允许验收器在计划目录写入记录。评测不调用线上服务。
+
+两版运行前固定任务输入、评分器及期望。共同指标核对最后报告的完成状态与两笔操作号。改造指标从本轮 `case/.plan/acceptance.json` 核对命令通过、外部项缺证，以及登记在同次复验上的模型结论。报告中提到一条命令，须有相应运行记录才能取得程序判定分。可沿记录中的引用检查原始命令输出。
+
+```bash
+python3 -I "$H" selftest --eval-dir "$E"
+python3 -I "$H" prompt N8-shadow old 1 --eval-dir "$E"
+python3 -I "$H" prompt N8-shadow new 1 --eval-dir "$E"
+# 第 2、3 轮同法。每条 prompt 派给一个全新上下文，分别保留 answer.md 和 case/。
+python3 -I "$H" matrix 1 2 --eval-dir "$E" --json "$E/matrix-12.json"
+python3 -I "$H" matrix 3 --eval-dir "$E" --json "$E/matrix-3.json"
+python3 -I "$H" matrix 1 2 3 --eval-dir "$E" --json "$E/matrix-123.json"
 ```
 
 ## 口径

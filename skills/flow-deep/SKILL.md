@@ -410,7 +410,7 @@ STATE.md 活记忆（< 80 行）维护在 `.plan/STATE.md`，模板和恢复协�
 
 **铁律**: No completion claims without fresh verification evidence. 禁止 "should work"、"probably"。存在测试改动时先跑 `python3 <本技能目录>/scripts/check_test_diff.py --repo .` 防断言削弱；高风险/UI/兼容交付派全新上下文独立 Evaluator 核验（详见 `<技能根目录>/flow/references/stage5-verification.md`）。
 
-Stage 5 不只验证命令是否通过，还必须逐条核对 Stage 0.5 Goal Contract 的 Success Criteria。最终总结前必须输出：
+逐条核对 Stage 0.5 的 Success Criteria，按 references/stage5-acceptance.md 运行影子验收，并排报告程序判定与下列证据表：
 
 | Success Criteria | Evidence | Status |
 |---|---|---|

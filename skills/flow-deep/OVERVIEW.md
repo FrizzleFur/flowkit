@@ -75,6 +75,7 @@ Stage 5.7         Ralph Loop (--ralph)         Ralph Loop (Stage 5.5 用完自�
 | iron-laws.md | 4 条铁律 + Rationalization Table |
 | skill-routing.md | Agent 技能路由矩阵 |
 | fallback-protocol.md | 退回 Plan 协议 |
+| [stage5-acceptance.md](references/stage5-acceptance.md) | 施工前记录基线，Stage 5 比对助手结论与独立验收结果，按检查编号追溯原始证据 |
 | ralph-integration.md | Ralph Loop 集成规范 |
 | context-management.md | 上下文压缩 + STATE.md 模板 + Auto Handoff 自动交接协议 + 迭代轮轻量档位 + Context Guard 阈值表 |
 | degraded-environment.md | 环境降级协议（无交互通道 / 依赖缺失时，决策点三步降级） |

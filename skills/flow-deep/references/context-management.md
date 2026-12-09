@@ -481,6 +481,7 @@ checkpoint:
 | Stage 4 | `skill-routing.md`、`fallback-protocol.md`、`stage4-dispatch.md` |
 | Stage 4 执行全程与收尾 | `iron-laws.md`（执行器 fail-fast 纪律） |
 | 各 Stage 边界 | `context-management.md`（Context Guard 阈值表与 STATE.md 更新规则） |
+| Stage 0.5 确认契约、施工前记基线、Stage 5 并排验收 | `stage5-acceptance.md` |
 | Stage 5.7 | `ralph-integration.md` |
 | Stage 5.8 | `distillation.md` |
 | 修改本技能或评审新增提案时 | `design-decisions.md`（已否决清单、待裁定项、跨代模型消融审计惯例） |

@@ -15,8 +15,9 @@ Goal Contract prevents the agent from doing a lot of correct-looking work that m
 [One sentence: what final outcome should be true?]
 
 ## Success Criteria
-- [Observable, verifiable condition]
-- [Observable, verifiable condition]
+- SC1 [可复现的命令检查]
+- SC2 [需指定人员确认的结果]
+- SC3 [需核对的外部业务状态]
 
 ## Constraints
 - [Files, behavior, compatibility, safety, or process limits]
@@ -25,7 +26,11 @@ Goal Contract prevents the agent from doing a lot of correct-looking work that m
 - [Adjacent work that should not be done]
 
 ## Verification Plan
-- [Command, check, artifact, or human review needed]
+| 编号 | 成功标准 | 类型 | 必验 | 检查内容 | 验收人 |
+|---|---|---|---|---|---|
+| C1 | SC1 | command | 是 | `python3 -m unittest discover -s tests` | - |
+| C2 | SC2 | human | 是 | [写明要确认的内容] | [验收人] |
+| C3 | SC3 | external | 是 | `[本项目已有的只读查单命令]` 操作号：[本单操作号] | - |
 
 ## Critical Errors（高风险任务建议写）
 - [绝不可犯、一票否决的错误；scripts/mandate.py 会把本段随每次外派下发]
@@ -38,6 +43,8 @@ Serial / multi-agent / Workflow, with one sentence explaining why.
 
 > 依据 Anthropic《How Anthropic's engineers turn ideas into AI agents》(2026-12-07)：验收标准在开工前书面约定；探索期可以修正，但进入交付验证前要锁定——"a bar that keeps moving is a common reason a go-live is delayed"。
 
+- 确认点把必验项表展示给用户，核实哪种结果代表业务完成。按实际任务删去不适用的示例行和成功标准，替换命令、验收人及操作号。每条成功标准至少保留一个必验项。修订契约后重新确认，并按 references/stage5-acceptance.md 取证。
+- 确认后、首次执行任务前运行 `check` 和 `baseline`。串行执行与外派使用同一基线。用本就通过的命令守住已有行为时，注明还要用哪项证据证明本次交付。
 - **Critical Errors（一票否决项）**：高风险任务在 Goal Contract 里单列「绝不可犯 / 必须拦住」的短清单；`scripts/mandate.py` 会把该段作为「一票否决项」写进 Mandate 块，外派 agent 违反任一条直接回报 `BLOCKED`，不得以「任务已完成」抵消。
 - **口径变更留痕**：进入 Stage 4 之后若修改 Success Criteria、评分口径或验证命令，必须在 STATE.md 记录「改了什么、为什么、依据的证据」，并在 Goal Verification 表附修改前后对比；禁止为了让结果变绿而静默挪动验收标准。
 
