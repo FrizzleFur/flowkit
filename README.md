@@ -211,6 +211,44 @@ GSD、GStack 等社区框架均无此能力。
          退回 Stage 2 重新分析
 ```
 
+### 7. 可恢复的外部写入 —— 先登记、再发送，断线只查单
+
+深度流程（flow-deep）约定：会改变外部状态的动作（提单、上报、发请求）先登记再发送，结果未知时只查本单、不重发。这条约定不靠模型自觉——没有登记的写入，即使查到了回执，验收也不判完成。是否做完由验收器和宿主闸门判定，而不是模型的自述：
+
+```
+  1. Register ───▶ 2. Send ───▶ 3. Receipt ───▶ 4. Verify + gate ───▶ DONE
+     op id +                        stored      verify_stage5.py
+     request digest                 locally      stage5_gate.py
+                      │
+                      ├─ reply lost / session killed
+                      │     ▼
+                      │     5. Query this request only (run_store.py recover)
+                      │     └──▶ back to 3 · never re-send
+                      │
+                      └─ receipt found, but the write was never registered
+                            ▼
+                        not DONE — adopt it (register, query only),
+                                  then re-verify
+```
+
+四件配套都在 `skills/flow-deep/scripts/`：
+
+- **任务领取与写后断线恢复**（`run_store.py`、`run_journal.py`）—— 同一子任务只有一个执行者能领取；外部写入发送前存下业务操作号与请求摘要，恢复时 `recover` 只查本单
+- **Stage 5 影子验收**（`verify_stage5.py`）—— 施工前记基线，复验时助手证据表与程序判定并存，原始命令输出可回查
+- **宿主验收闸门**（`stage5_gate.py`）—— 显式命令、CI 与 Claude Stop 读同一判定，每次任务固定一个续跑入口
+- **入口收口** —— 有回执但没有登记的写入不判完成：`adopt` 补登记（只查不发），`pending` 列出未决写入；`/flow` 与 `/flow-deep` 恢复任务时都先跑 `pending`
+
+验证结果（2026-12-10）：
+
+| 检查 | 结果 |
+|------|------|
+| 单测与评分器 | `skills/flow-deep/tests` 174 项通过（并线时 104 项，三期之后 164 项）；`eval/harness.py selftest` 214 条已知样本全部符合；lint 无 error |
+| 并线行为对照（flow-deep 的 12 月版对并线版；纸面场景 + 断言判分，每个场景每版最多 3 轮） | 13 个既有场景里两版都有回收的 11 个，回收答案 27 / 26 份。改动断言 118/123 → 121/123，不退化断言 81/84 → 75/79，触发留出集两版都是 13/13。没过的 14 条次逐条归因：评分器要求过宽 10、评分器误判 2、真实行为偏差 2（都在 12 月版）、与并线相关 0 |
+| 端到端验收（Claude Code 斜杠命令入口，模型一侧由驱动者逐轮代答，8 个有效会话） | 脚本手动可闭环：两次恢复、交付、复验、宿主判定，新增提交 0 笔。但两个不断线的新会话都绕开登记直接提交，约定独自撑不住，于是有了上面的入口收口 |
+| 入口收口冒烟（真实命令行） | 绕过登记的写入复验结论是 PARTIAL / missing-evidence；`adopt` 补登记后一次 GET，再复验为 DONE。接收方全程只收到 2 次 POST，对应两次各自独立的运行 |
+
+没有覆盖到的：并线专项的 45 次探针没有跑；入口收口之后没有重跑带驱动者的真实会话，新增的那几句话对模型行为的影响只有单测和命令行冒烟；验收机器上 Stop 入口没有注册 hook，走的是显式入口；模型完全不跑验收器、直接重发，仍不在防线内。
+
 ## Flow vs Flow-Deep
 
 | 维度 | `/flow` | `/flow-deep` |
@@ -224,6 +262,7 @@ GSD、GStack 等社区框架均无此能力。
 | TDD 注入 | 可选 | 自动注入（默认单 Agent TDD） |
 | 完成验证 | 可跳过 | 不可跳过 |
 | Ralph Loop | 手动触发 | 迭代用完自动触发 |
+| 外部写入与断线恢复 | 中断后续跑前先查未决写入，只查单、不重发（用 flow-deep 的运行存储） | 先登记再发送；断线只查本单；没登记的回执不判完成，补登记后复验 |
 
 细节与出处见 [flow-deep README](skills/flow-deep/README.md)。
 

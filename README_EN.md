@@ -240,6 +240,44 @@ When execution hits unexpected issues, the first question is not "how do I fix t
          Escalate back to Stage 2
 ```
 
+### 7. Recoverable External Writes — Register First, Query-Only on Disconnect
+
+The deep pipeline (`flow-deep`) registers every action that changes external state (submitting a ticket, reporting a result, calling an API) before it is sent, and when the outcome is unknown it queries that one request instead of re-sending. The convention is not left to the model's discipline: a write that was never registered does not pass acceptance even when its receipt can be found. Whether work is done is decided by the verifier and the host gate, not by the model's own account:
+
+```
+  1. Register ───▶ 2. Send ───▶ 3. Receipt ───▶ 4. Verify + gate ───▶ DONE
+     op id +                        stored      verify_stage5.py
+     request digest                 locally      stage5_gate.py
+                      │
+                      ├─ reply lost / session killed
+                      │     ▼
+                      │     5. Query this request only (run_store.py recover)
+                      │     └──▶ back to 3 · never re-send
+                      │
+                      └─ receipt found, but the write was never registered
+                            ▼
+                        not DONE — adopt it (register, query only),
+                                  then re-verify
+```
+
+Four pieces, all under `skills/flow-deep/scripts/`:
+
+- **Task claim and write-then-disconnect recovery** (`run_store.py`, `run_journal.py`) — only one executor can claim a subtask; an external write stores its operation id and request digest before it is sent, and `recover` queries only that request
+- **Stage 5 shadow acceptance** (`verify_stage5.py`) — the baseline is recorded before the work; at re-verification the assistant's evidence table and the program verdict coexist, and raw command output stays inspectable
+- **Host acceptance gate** (`stage5_gate.py`) — the explicit command, CI and the Claude Stop hook read the same verdict, and each task gets exactly one resume entry
+- **Entry guard** — a receipt without a registration is not done: `adopt` registers an already-sent write (query only, never re-send) and `pending` lists unresolved writes; both `/flow` and `/flow-deep` run `pending` before resuming a task
+
+Results (2026-12-10):
+
+| Check | Result |
+|-------|--------|
+| Unit tests and grader | 174 tests pass in `skills/flow-deep/tests` (104 when the two flow-deep lineages were merged, 164 after the three follow-up stages); `eval/harness.py selftest` matches all 214 known samples; lint reports no error |
+| Behavior comparison across the lineage merge (December line vs. merged line; paper scenarios scored by assertions, up to 3 rounds per scenario per line) | 11 of 13 existing scenarios were collected for both lines, 27 / 26 answers. Change assertions 118/123 → 121/123, no-regression assertions 81/84 → 75/79, trigger held-out set 13/13 on both lines. All 14 failing assertion instances were attributed one by one: grader requirement too broad 10, grader misjudgment 2, real behavior deviation 2 (both on the December line), merge-related 0 |
+| End-to-end acceptance (Claude Code slash-command entry, model side answered by a driver turn by turn, 8 valid sessions) | The scripts close the loop by hand: two recoveries, delivery, re-verification and host verdict with 0 extra submissions. But both fresh, non-interrupted sessions skipped registration and posted directly — the convention alone did not hold, which led to the entry guard above |
+| Entry guard smoke run (real command line) | A write that bypassed registration re-verifies as PARTIAL / missing-evidence; after `adopt` (one GET) it re-verifies as DONE. The receiver saw 2 POSTs in total, one for each independent run |
+
+Not covered: the 45 merge-specific probes were never run; after the entry guard no driver-based real session was re-run, so the effect of the new sentences on model behavior rests on unit tests and the command-line smoke run only; the Stop entry has no registered hook on the test machine, so acceptance ran through the explicit entry; and a model that skips the verifier entirely and re-sends is still outside the defense.
+
 ## Flow vs Flow-Deep
 
 | Aspect | `/flow` | `/flow-deep` |
@@ -253,6 +291,7 @@ When execution hits unexpected issues, the first question is not "how do I fix t
 | TDD injection | Optional (`--tdd`) | Auto-injected (single-agent TDD by default) |
 | Verification | Can skip (`--no-verify`) | Cannot skip |
 | Ralph Loop | Manual (`--ralph`) | Auto-triggers when iterations exhausted |
+| External writes & disconnect recovery | Checks unresolved writes before resuming; query only, never re-send (uses flow-deep's run store) | Register before sending; query-only after a disconnect; an unregistered receipt is not accepted as done — register it, then re-verify |
 
 See the [flow-deep README](skills/flow-deep/README.md) for details and sources.
 
