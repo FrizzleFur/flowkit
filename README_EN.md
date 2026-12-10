@@ -242,7 +242,7 @@ When execution hits unexpected issues, the first question is not "how do I fix t
 
 ### 7. Recoverable External Writes — Register First, Query-Only on Disconnect
 
-The deep pipeline (`flow-deep`) registers every action that changes external state (submitting a ticket, reporting a result, calling an API) before it is sent, and when the outcome is unknown it queries that one request instead of re-sending. The convention is not left to the model's discipline: a write that was never registered does not pass acceptance even when its receipt can be found. Whether work is done is decided by the verifier and the host gate, not by the model's own account:
+Both flow and flow-deep use a shared run store to register external writes. When a write's outcome is unknown, recovery queries that operation only. The verifier and host gate check the current contract, code snapshot, environment, and registered receipt before accepting the work.
 
 ```
   1. Register ───▶ 2. Send ───▶ 3. Receipt ───▶ 4. Verify + gate ───▶ DONE
@@ -260,38 +260,43 @@ The deep pipeline (`flow-deep`) registers every action that changes external sta
                                   then re-verify
 ```
 
-Four pieces, all under `skills/flow-deep/scripts/`:
+The scripts are in `skills/flow-deep/scripts/`.
 
 - **Task claim and write-then-disconnect recovery** (`run_store.py`, `run_journal.py`) — only one executor can claim a subtask; an external write stores its operation id and request digest before it is sent, and `recover` queries only that request
 - **Stage 5 shadow acceptance** (`verify_stage5.py`) — the baseline is recorded before the work; at re-verification the assistant's evidence table and the program verdict coexist, and raw command output stays inspectable
 - **Host acceptance gate** (`stage5_gate.py`) — the explicit command, CI and the Claude Stop hook read the same verdict, and each task gets exactly one resume entry
 - **Entry guard** — a receipt without a registration is not done: `adopt` registers an already-sent write (query only, never re-send) and `pending` lists unresolved writes; both `/flow` and `/flow-deep` run `pending` before resuming a task
 
+- **Task preparation and finalization** (`flow_task.py`) — validate the contract, bind the run, and capture a baseline. Finalization verifies the work and writes a structured handoff. Use `checkpoint` to update handoff progress.
+- **Session-specific Stop setup** (`claude_flow.py`) — create temporary settings for a Claude Code session and reuse the same UUID when resuming. [Task and Stop usage](skills/flow-deep/references/task-lifecycle.md)
+
 Results (2026-12-10):
 
 | Check | Result |
 |-------|--------|
-| Unit tests and grader | 174 tests pass in `skills/flow-deep/tests` (104 when the two flow-deep lineages were merged, 164 after the three follow-up stages); `eval/harness.py selftest` matches all 214 known samples; lint reports no error |
+| Unit tests and grader | 193 tests pass in `skills/flow-deep/tests` (104 when the two flow-deep lineages were merged, 164 after the three follow-up stages); `eval/harness.py selftest` matches all 214 known samples; lint reports no error |
 | Behavior comparison across the lineage merge (December line vs. merged line; paper scenarios scored by assertions, up to 3 rounds per scenario per line) | 11 of 13 existing scenarios were collected for both lines, 27 / 26 answers. Change assertions 118/123 → 121/123, no-regression assertions 81/84 → 75/79, trigger held-out set 13/13 on both lines. All 14 failing assertion instances were attributed one by one: grader requirement too broad 10, grader misjudgment 2, real behavior deviation 2 (both on the December line), merge-related 0 |
 | End-to-end acceptance (Claude Code slash-command entry, model side answered by a driver turn by turn, 8 valid sessions) | The scripts close the loop by hand: two recoveries, delivery, re-verification and host verdict with 0 extra submissions. But both fresh, non-interrupted sessions skipped registration and posted directly — the convention alone did not hold, which led to the entry guard above |
 | Entry guard smoke run (real command line) | A write that bypassed registration re-verifies as PARTIAL / missing-evidence; after `adopt` (one GET) it re-verifies as DONE. The receiver saw 2 POSTs in total, one for each independent run |
+| v1.9.0 local business acceptance | One fresh task and one disconnect recovery per skill. All four passed with valid handoffs. Recovery caused zero additional submissions |
+| v1.9.0 local Claude Code | Six live host tests passed, covering duplicate Stop events, session resume, absent registration, completed tasks, and pending writes. A loopback service supplied the model responses |
 
-Not covered: the 45 merge-specific probes were never run; after the entry guard no driver-based real session was re-run, so the effect of the new sentences on model behavior rests on unit tests and the command-line smoke run only; the Stop entry has no registered hook on the test machine, so acceptance ran through the explicit entry; and a model that skips the verifier entirely and re-sends is still outside the defense.
+These runs used a synthetic local receiver. Hosted runtimes and production receivers still require verification. Direct writes outside the run store fall outside local deduplication.
 
 ## Flow vs Flow-Deep
 
 | Aspect | `/flow` | `/flow-deep` |
 |--------|---------|--------------|
 | Superpowers check | — | Forced ON, cannot skip |
-| Goal Contract | — | Forced (Stage 0.5; minimal contract allowed for low-risk tasks) |
+| Goal Contract | Used for confirmed required checks or external writes | Forced (Stage 0.5; minimal contract allowed for low-risk tasks) |
 | Deep thinking | Optional (`--think`) | Forced (ST + Mermaid + 3-role discussion) |
 | Plan Mode | Default ON (`--strict-plan`), can disable | Not entered by default (in-conversation confirmation); `--plan-mode` enters it |
 | Plan Review | Optional (`--plan-review`) | Forced |
 | Panel Review | — | Tiered by task: ON by default for multi-domain or irreversible high-risk changes, skipped for single-domain routine work |
 | TDD injection | Optional (`--tdd`) | Auto-injected (single-agent TDD by default) |
 | Verification | Can skip (`--no-verify`) | Cannot skip |
-| Ralph Loop | Manual (`--ralph`) | Auto-triggers when iterations exhausted |
-| External writes & disconnect recovery | Checks unresolved writes before resuming; query only, never re-send (uses flow-deep's run store) | Register before sending; query-only after a disconnect; an unregistered receipt is not accepted as done — register it, then re-verify |
+| Ralph Loop | Explicitly enabled on the legacy path | May trigger after iterations on the legacy path |
+| External writes & disconnect recovery | Shared run store. Register before sending and query the same operation after a disconnect | Same run store and acceptance rules |
 
 See the [flow-deep README](skills/flow-deep/README.md) for details and sources.
 
@@ -332,13 +337,21 @@ Invoke in Claude Code:
 /prompt evaluate this prompt: "write a sorting algorithm"
 ```
 
+To enable Claude Code Stop for a new task, launch it from the task repository.
+
+```bash
+python3 -I -B ~/.claude/skills/flow-deep/scripts/claude_flow.py --repo . --skill flow-deep "Verify this delivery"
+```
+
+Use `--skill flow` for the standard workflow. Codex still uses `$flow` or `$flow-deep` with the explicit continuation entry point.
+
 ## Multi-Platform Support (new in v1.6.1)
 
 The full flowkit family now runs on **OpenAI Codex CLI**, with zero impact on the Claude Code experience:
 
 | Platform | Invocation | Adaptation |
 |----------|-----------|------------|
-| Claude Code | `/flow` | Native mechanisms, unchanged |
+| Claude Code | `/flow` | Native slash command with optional session-specific Stop setup |
 | Codex CLI | `$flow` | Built-in `codex-compat.md` layer per skill (mechanism mapping: AskUserQuestion→numbered options, Plan Mode→plan presentation + manual toggle, Task system→.plan file protocol, Agent→spawn_agent tool family) |
 | DeepSeek dsh | `/flow` | Natively isomorphic (ask_user_question / exit_plan_mode / hooks.json reuse); theoretically works, not yet field-tested |
 
@@ -366,6 +379,15 @@ Design principles: frontmatter and descriptions are untouched (CC triggering beh
 
 > Full version history (since v1.0.0) lives in [CHANGELOG.md](CHANGELOG.md). The Chinese entries are authoritative; version numbers and module names are shared across languages.
 
+### v1.9.0 (2026-12-10)
+
+**Shared task preparation, handoff, and acceptance for flow and flow-deep**
+
+- Prepare, checkpoint, and finalize tasks through shared commands. The run store supplies the handoff fields, and the verifier and host gate decide whether the work is complete.
+- Register external writes before sending, recover by querying the same operation, and deduplicate repeated results. Use read-only adoption for previously unregistered receipts.
+- Set up Claude Code Stop when launching or resuming a session. Each check has one continuation owner. Explicit and CI entry points remain available.
+- Local verification passed 193 unit tests, four business scenarios, and six Claude Code Stop tests. See the [full changelog](CHANGELOG.md).
+
 ### v1.8.0 (2026-09-10)
 
 **Loops layer (first step of graph-loop adoption) + flow-deep environment degradation protocol**
@@ -382,14 +404,6 @@ Design principles: frontmatter and descriptions are untouched (CC triggering beh
 - **check_context.py window fix** (first harvest from evals) — resolution chain: explicit > FLOWKIT_CONTEXT_WINDOW > ANTHROPIC_MODEL inference > default; measured false alarm 96% → 19%
 - **Single source of truth migration** — this repo is now the canonical home of the 5 core skills; `~/.claude/skills` switched to reverse symlinks, ending three-way copy drift; per-skill README guides open-sourced along the way
 - **T-302 trigger eval arena** — near-miss zero false triggers across rounds; explicit-command anchoring adopted as product decision
-
-### v1.6.1 (2026-09-08)
-
-**Family-wide multi-platform adaptation (Codex CLI)**
-- flow / multi-agent / prompt / auto-skill gain a "Platform Compatibility" section + a `codex-compat.md` adaptation layer — usable in OpenAI Codex CLI via the `$flow` prefix
-- Four-piece mechanism mapping: AskUserQuestion→numbered plain-language options, Plan Mode approval→plan presentation + manual toggle, Task system→planning-with-files file protocol, Agent orchestration→spawn_agent tool family
-- Zero impact on Claude Code: frontmatter/description untouched; adaptation content loaded via progressive disclosure only on non-CC platforms
-- SKILL.md format shares the agentskills.io open standard — one entity, multi-platform symlinks
 
 ## Community
 

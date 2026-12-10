@@ -213,7 +213,7 @@ GSD、GStack 等社区框架均无此能力。
 
 ### 7. 可恢复的外部写入 —— 先登记、再发送，断线只查单
 
-深度流程（flow-deep）约定：会改变外部状态的动作（提单、上报、发请求）先登记再发送，结果未知时只查本单、不重发。这条约定不靠模型自觉——没有登记的写入，即使查到了回执，验收也不判完成。是否做完由验收器和宿主闸门判定，而不是模型的自述：
+普通 flow 和 flow-deep 通过共享运行存储登记提单、上报等外部写入。结果未知时只查本单。验收器和宿主闸门逐项核对当前契约、代码快照、环境和登记过的回执，再判定业务能否完成。
 
 ```
   1. Register ───▶ 2. Send ───▶ 3. Receipt ───▶ 4. Verify + gate ───▶ DONE
@@ -231,38 +231,43 @@ GSD、GStack 等社区框架均无此能力。
                                   then re-verify
 ```
 
-四件配套都在 `skills/flow-deep/scripts/`：
+相关脚本位于 `skills/flow-deep/scripts/`。
 
 - **任务领取与写后断线恢复**（`run_store.py`、`run_journal.py`）—— 同一子任务只有一个执行者能领取；外部写入发送前存下业务操作号与请求摘要，恢复时 `recover` 只查本单
 - **Stage 5 影子验收**（`verify_stage5.py`）—— 施工前记基线，复验时助手证据表与程序判定并存，原始命令输出可回查
 - **宿主验收闸门**（`stage5_gate.py`）—— 显式命令、CI 与 Claude Stop 读同一判定，每次任务固定一个续跑入口
 - **入口收口** —— 有回执但没有登记的写入不判完成：`adopt` 补登记（只查不发），`pending` 列出未决写入；`/flow` 与 `/flow-deep` 恢复任务时都先跑 `pending`
 
+- **开工和收尾**（`flow_task.py`）—— 开工检查契约、绑定运行并记基线。收尾调用验收器和闸门，从证据生成标准交接。用 `checkpoint` 更新交接进度。
+- **会话级 Stop 启动**（`claude_flow.py`）—— 为本次 Claude Code 会话生成临时设置，绑定和续接沿用同一 UUID。[开工、收尾和 Stop 用法](skills/flow-deep/references/task-lifecycle.md)
+
 验证结果（2026-12-10）：
 
 | 检查 | 结果 |
 |------|------|
-| 单测与评分器 | `skills/flow-deep/tests` 174 项通过（并线时 104 项，三期之后 164 项）；`eval/harness.py selftest` 214 条已知样本全部符合；lint 无 error |
+| 单测与评分器 | `skills/flow-deep/tests` 193 项通过（并线时 104 项，三期之后 164 项）；`eval/harness.py selftest` 214 条已知样本全部符合；lint 无 error |
 | 并线行为对照（flow-deep 的 12 月版对并线版；纸面场景 + 断言判分，每个场景每版最多 3 轮） | 13 个既有场景里两版都有回收的 11 个，回收答案 27 / 26 份。改动断言 118/123 → 121/123，不退化断言 81/84 → 75/79，触发留出集两版都是 13/13。没过的 14 条次逐条归因：评分器要求过宽 10、评分器误判 2、真实行为偏差 2（都在 12 月版）、与并线相关 0 |
 | 端到端验收（Claude Code 斜杠命令入口，模型一侧由驱动者逐轮代答，8 个有效会话） | 脚本手动可闭环：两次恢复、交付、复验、宿主判定，新增提交 0 笔。但两个不断线的新会话都绕开登记直接提交，约定独自撑不住，于是有了上面的入口收口 |
 | 入口收口冒烟（真实命令行） | 绕过登记的写入复验结论是 PARTIAL / missing-evidence；`adopt` 补登记后一次 GET，再复验为 DONE。接收方全程只收到 2 次 POST，对应两次各自独立的运行 |
+| v1.9.0 本机业务验收 | 两条技能各跑一次新任务和断线恢复，共四次通过，交接文件均通过校验。恢复期间新增提交为零 |
+| v1.9.0 本机 Claude Code | 六组真实宿主回调通过，包括同一证据反复触发、同一会话续接、未注册、完成和写入未决；模型应答来自本机回环替身 |
 
-没有覆盖到的：并线专项的 45 次探针没有跑；入口收口之后没有重跑带驱动者的真实会话，新增的那几句话对模型行为的影响只有单测和命令行冒烟；验收机器上 Stop 入口没有注册 hook，走的是显式入口；模型完全不跑验收器、直接重发，仍不在防线内。
+本次业务验收使用本地合成服务。云端宿主和生产接收服务待实测，直接绕开运行存储的发送不受本地去重约束。
 
 ## Flow vs Flow-Deep
 
 | 维度 | `/flow` | `/flow-deep` |
 |------|---------|--------------|
 | 前置检查 | — | 强制开启，不可跳过 |
-| Goal Contract | — | 强制（Stage 0.5；低风险小任务可用最小契约） |
+| Goal Contract | 已确认必验项或外部写入的任务使用 | 强制（Stage 0.5；低风险小任务可用最小契约） |
 | 深度思考 | 可选 (`--think`) | 强制（ST + Mermaid + 三角色讨论） |
 | Plan Mode | 默认开启 (`--strict-plan`)，可关闭 | 默认不进（对话内确认），`--plan-mode` 才进 |
 | Plan Review | 可选 | 强制 |
 | 多角色面板 | — | 按任务分档：跨多专业域或不可逆高风险变更默认开启，单域常规任务跳过 |
 | TDD 注入 | 可选 | 自动注入（默认单 Agent TDD） |
 | 完成验证 | 可跳过 | 不可跳过 |
-| Ralph Loop | 手动触发 | 迭代用完自动触发 |
-| 外部写入与断线恢复 | 中断后续跑前先查未决写入，只查单、不重发（用 flow-deep 的运行存储） | 先登记再发送；断线只查本单；没登记的回执不判完成，补登记后复验 |
+| Ralph Loop | 旧续跑路径下显式触发 | 旧续跑路径下按迭代条件触发 |
+| 外部写入与断线恢复 | 共享运行存储，先登记再发送，断线只查本单 | 共享运行存储和验收规则 |
 
 细节与出处见 [flow-deep README](skills/flow-deep/README.md)。
 
@@ -309,13 +314,21 @@ clone 本仓后对 agent 说一句「**按 Install.md 装好 flowkit**」即可�
 /prompt 评估这个提示词："写一个排序算法"
 ```
 
+需要 Claude Code Stop 时，从待执行任务的仓库启动新会话。
+
+```bash
+python3 -I -B ~/.claude/skills/flow-deep/scripts/claude_flow.py --repo . --skill flow-deep "核验本次交付"
+```
+
+`--skill flow` 使用普通流程。Codex 可继续用 `$flow` 或 `$flow-deep`，由显式入口处理续跑。
+
 ## 多平台支持（v1.6.1 新增）
 
 flowkit 全家已适配 **OpenAI Codex CLI** 运行，Claude Code 体验零变化：
 
 | 平台 | 调用 | 适配方式 |
 |------|------|---------|
-| Claude Code | `/flow` | 原生机制，零变化 |
+| Claude Code | `/flow` | 原生斜杠入口，可用启动器配置会话级 Stop |
 | Codex CLI | `$flow` | 各技能内置 `codex-compat.md` 适配层（机制映射：AskUserQuestion→编号选项、Plan Mode→plan 呈现+人工切换、Task 系统→.plan 文件协议、Agent→spawn_agent 族） |
 | DeepSeek dsh | `/flow` | 机制原生同构（ask_user_question / exit_plan_mode / hooks.json 复用），理论可用，待实测 |
 
@@ -343,6 +356,15 @@ flowkit 全家已适配 **OpenAI Codex CLI** 运行，Claude Code 体验零变�
 
 > 完整版本历史（v1.0.0 起）见 [CHANGELOG.md](CHANGELOG.md)。
 
+### v1.9.0 (2026-12-10)
+
+**普通 flow 与 flow-deep 共用开工、交接和业务验收**
+
+- 新增开工、进度写回和收尾命令。从运行记录生成标准交接，业务结论由验收器和宿主闸门给出。
+- 外部写入先登记，断线只查同一业务操作，重复交付去重。已有回执的旧单可只读补登记。
+- Claude Code 启动和续接可自动配置本次会话的 Stop，同一次检查只有一个续跑入口。显式命令和 CI 继续可用。
+- 本机验证通过 193 项单测、四次业务验收和六组 Claude Code Stop 测试。另见 [完整更新日志](CHANGELOG.md)。
+
 ### v1.8.0 (2026-09-10)
 
 **Loops 层（graph loop 吸收第一步）+ flow-deep 环境降级协议**
@@ -360,14 +382,6 @@ flowkit 全家已适配 **OpenAI Codex CLI** 运行，Claude Code 体验零变�
 - **单一事实来源迁移**——本仓成为 5 核心 skill 主本，`~/.claude/skills` 对应目录换反向 symlink，终结三住处拷贝漂移；per-skill README 导览层随迁开源，个人数据 gitignore 隔离
 - **T-302 trigger eval 竞技场**——两轮测得：负向边界零误触发（precision 稳健）、自然语言主动触发弱且高方差（真漏触发 6/8 + 方法局限注记：command 注入≠真实 skill 机制）；runner 支持 stream-json 早停 + effort 钉住 + 计时器锚点重置
 - CLAUDE.md 增「谁改契约谁带测试」纪律与跨技能引用全路径规范
-
-### v1.6.1 (2026-09-08)
-
-**全家族多平台适配（Codex CLI）**
-- flow / multi-agent / prompt / auto-skill 四技能新增「平台兼容」节 + `codex-compat.md` 适配层——OpenAI Codex CLI 以 `$flow` 前缀可用
-- 机制映射四件套：AskUserQuestion→编号选项自然语言、Plan Mode 审批→plan 呈现+人工切换、Task 系统→planning-with-files 文件协议、Agent 编排→spawn_agent 工具族
-- Claude Code 侧零影响：frontmatter/description 零变更，适配内容按渐进披露仅在非 CC 环境加载
-- SKILL.md 格式同源 agentskills.io 开放标准，一份实体多平台 symlink 共用
 
 ## 社区
 
