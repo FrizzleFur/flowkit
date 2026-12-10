@@ -363,7 +363,7 @@ STATE.md 活记忆（< 80 行）维护在 `.plan/STATE.md`，模板和恢复协�
 
 #### 分发前置自检：权限模式与写入作用域（执行型 agent 必做）
 
-派发会写文件的 agent 前完成两项自检（写入作用域扫描、权限模式确认），未处理不派发。步骤与后果说明见 `references/stage4-dispatch.md`。
+先按 `references/stage4-dispatch.md` 程序开工，再做作用域和权限自检。未处理不派发。
 
 #### 技能路由规则（详细指令见 references/skill-routing.md）
 
@@ -410,7 +410,7 @@ STATE.md 活记忆（< 80 行）维护在 `.plan/STATE.md`，模板和恢复协�
 
 **铁律**: No completion claims without fresh verification evidence. 禁止 "should work"、"probably"。存在测试改动时先跑 `python3 <本技能目录>/scripts/check_test_diff.py --repo .` 防断言削弱；高风险/UI/兼容交付派全新上下文独立 Evaluator 核验（详见 `<技能根目录>/flow/references/stage5-verification.md`）。
 
-逐条核对 Stage 0.5 的 Success Criteria。按 references/stage5-acceptance.md 取证；按 references/stage5-host.md 绑定宿主后，以闸门结论和唯一准入为准，5.5/5.7 不再独立发起续跑。并排报告程序判定与下列证据表：
+按 `references/task-lifecycle.md` 运行收尾命令。交接由程序写回，续跑只走绑定入口。并排报告程序判定与下列证据表：
 
 | Success Criteria | Evidence | Status |
 |---|---|---|

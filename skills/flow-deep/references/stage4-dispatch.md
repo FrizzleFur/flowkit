@@ -8,7 +8,7 @@
 
 核心约束: Agent(name) 唯一命名 + 同消息并发 ≤ 3 + Delegate 协调不变 | IN_TMUX 且 pane 正常 → 自动分屏可视化 + 即时清理 pane；NO_TMUX 或 pane 故障 → 静默降级无分屏并发
 
-已绑定宿主的任务，串行、multi-agent 与 Workflow 均使用同一领取协议。为每个可独立执行的子任务分配稳定编号，进入执行前调用 `claim`，只有本次领取成功才开工。有外部写入时让 `submit` 持久化意图并发送，不要绕过它直接发送：没有登记的写入在复验时不算通过。交付时用同一结果事件号运行 `finish`。[领取、提交和重放的命令](run-recovery.md)
+开工时先按 [共享任务入口](task-lifecycle.md) 运行 `flow_task.py prepare`，完成契约检查、绑定和基线。施工与派发须看到 `ready=true`，串行、multi-agent 与 Workflow 均使用同一领取协议。为每个可独立执行的子任务分配稳定编号，进入执行前调用 `claim`，只有本次领取成功才开工。有外部写入时让 `submit` 持久化意图并发送，不要绕过它直接发送：没有登记的写入在复验时不算通过。交付时用同一结果事件号运行 `finish`。[领取、提交和重放的命令](run-recovery.md)
 
 #### 分发前置自检：权限模式与写入作用域（执行型 agent 必做）
 
@@ -30,7 +30,7 @@ Phase 间不应销毁 team，应复用空闲 Agent。检测 TaskList + tmux list
 2. `git log --oneline -3` 确认有新提交
 3. 如有测试，确认测试通过
 
-确认通过 → 更新 STATE.md。确认失败 → 标记为需修复，询问用户。
+使用共享任务入口时，确认后运行 `flow_task.py checkpoint` 写回交接；旧流程按原规范更新 STATE.md。确认失败 → 标记为需修复，询问用户。
 
 #### Agent 与 Pane 自动清理（Phase 间与全局清理）
 

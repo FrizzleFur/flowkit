@@ -36,17 +36,8 @@ def norm_value(field, v):
     return v.strip().lower()
 
 
-def main():
-    if len(sys.argv) != 2:
-        print("用法: python3 check_state.py <STATE.md>", file=sys.stderr)
-        sys.exit(2)
-    path = sys.argv[1]
-    if not os.path.isfile(path):
-        print("error: 文件不存在: %s" % path, file=sys.stderr)
-        sys.exit(2)
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        text = f.read()
-
+def validate(text):
+    """Return normalized handoff fields and validation errors."""
     vals, problems = {}, []
     for field in ("Status", "Waiting on", "Latest return"):
         # 同一字段出现多次时取第一处；Phase Progress 表头里的 Status 不带冒号，不会被匹配
@@ -65,6 +56,21 @@ def main():
             problems.append("最新回报是 %s，但 Waiting on 为 none——未处理的阻塞必须写明在等谁（通常是 user）" % vals["Latest return"].upper())
         if vals["Status"] == "completed" and vals["Waiting on"] in ("agent", "user"):
             problems.append("Status 已是 completed，但 Waiting on 仍为 %s——要么还没完成，要么不再等谁" % vals["Waiting on"])
+    return vals, problems
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("用法: python3 check_state.py <STATE.md>", file=sys.stderr)
+        sys.exit(2)
+    path = sys.argv[1]
+    if not os.path.isfile(path):
+        print("error: 文件不存在: %s" % path, file=sys.stderr)
+        sys.exit(2)
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        text = f.read()
+
+    vals, problems = validate(text)
     if problems:
         print("STATE.md 校验未通过: %s" % path)
         for p in problems:

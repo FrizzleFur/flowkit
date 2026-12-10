@@ -8,7 +8,7 @@
 
 ## 有必验项表时的宿主策略
 
-普通 flow 和 flow-deep 共用同一个验收器与宿主闸门。使用当前技能根目录的同级 flow-deep，读取其中的 [Stage 5 宿主策略](../../flow-deep/references/stage5-host.md)，按其步骤进行 bind、取证、读取程序判定。可修复时，只有收到本轮准入的入口才能发起一次修复。人工检查按契约指定的身份签认。旧任务采用文末已有的阶段与 Ralph 规则；普通 flow 显式选择 Ralph 时只启用该入口。
+普通 flow 和 flow-deep 共用同一个验收器与宿主闸门。对已程序开工的任务，按 [共享任务入口](../../flow-deep/references/task-lifecycle.md) 调用 `flow_task.py finalize` 取证、判定并写入标准交接字段。可修复时，只有收到本轮准入的入口才能发起一次修复。人工检查按契约指定的身份签认。旧任务采用文末已有的阶段与 Ralph 规则；普通 flow 显式选择 Ralph 时只启用该入口。
 
 已登记的外部写入仍在等回执时，从同级 flow-deep 的运行存储按本次操作号恢复。接手中断的任务时先用其中的 `run_store.py pending` 列出未决写入，有则只查单、不重发。保存终局回执后重新运行验收，再读取宿主判定。外部写入没有登记时，即使查到了本单回执，验收也不判完成，须先补登记。[本单查单与复验](../../flow-deep/references/run-recovery.md)
 

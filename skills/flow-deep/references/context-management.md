@@ -101,7 +101,7 @@ Handoff Count: [N / max（默认 3，--handoff-max 调整）]
 | 在等外部系统：CI、网络、第三方服务 | external |
 | 其余 | none |
 
-写完 STATE.md 用脚本机检取值与一致性：`python3 <本技能目录>/scripts/check_state.py <plan-dir>/STATE.md`（退出码 1 会逐条列出原因）。
+已接入 [共享任务入口](task-lifecycle.md) 的运行，由开工、收尾更新标准字段。程序生成区以外继续写人工说明。旧流程写完 STATE.md 用脚本机检取值与一致性：`python3 <本技能目录>/scripts/check_state.py <plan-dir>/STATE.md`（退出码 1 会逐条列出原因）。
 
 ### 更新规则
 
@@ -482,7 +482,7 @@ checkpoint:
 | 已绑定任务在 Stage 4 领取、提交或交付，或 Stage 5 发现待查写入；Stage 0 恢复检查用 `run_store.py pending` 查到未决写入，或外部写入有回执却没有登记 | `run-recovery.md`（运行存储与断线恢复） |
 | Stage 4 执行全程与收尾 | `iron-laws.md`（执行器 fail-fast 纪律） |
 | 各 Stage 边界 | `context-management.md`（Context Guard 阈值表与 STATE.md 更新规则） |
-| Stage 0.5 确认契约、施工前记基线、Stage 5 取证与宿主判定 | `stage5-acceptance.md`、`stage5-host.md` |
+| Stage 0.5 确认契约、开工、收尾与宿主判定 | `stage5-acceptance.md`、`stage5-host.md`、`task-lifecycle.md` |
 | Stage 5.7 | `ralph-integration.md` |
 | Stage 5.8 | `distillation.md` |
 | 修改本技能或评审新增提案时 | `design-decisions.md`（已否决清单、待裁定项、跨代模型消融审计惯例） |

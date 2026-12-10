@@ -84,11 +84,9 @@ store adopt --task delivery --worker worker-a --revision "$REVISION" --item C3 \
 store status --task delivery
 store finish --task delivery --worker worker-a --revision "$REVISION" \
   --event delivery-result-1 --result "$PLAN/result.json"
-python3 -I -B "$SKILL_ROOT/scripts/verify_stage5.py" run "$PLAN" \
-  --repo "$ROOT" --env "$TARGET_ENV" --run-id "$RUN"
-python3 -I -B "$SKILL_ROOT/scripts/stage5_gate.py" inspect --repo "$ROOT" --run-id "$RUN"
+python3 -I -B "$SKILL_ROOT/scripts/flow_task.py" finalize "$PLAN" --repo "$ROOT" --run-id "$RUN"
 ```
 
-首次交付返回 `applied=true` 并推进一次版本。相同事件和内容重复投递返回 `applied=false`。旧版本、其他执行者、其他工作树或不同内容发生冲突时先重读，已有结果受保护。有未决写入时须先恢复。业务能否完成由 Stage 5 逐项复验和宿主判定；例中一次 `finish` 只记录一个子任务的交付。
+首次交付返回 `applied=true` 并推进一次版本。相同事件和内容重复投递返回 `applied=false`。旧版本、其他执行者、其他工作树或不同内容发生冲突时先重读，已有结果受保护。有未决写入时须先恢复。已按共享入口开工的任务用 `finalize` 复验和写回交接。早期手工绑定且有基线的任务同样可用此入口。业务能否完成由 Stage 5 逐项复验和宿主判定；例中一次 `finish` 只记录一个子任务的交付。
 
 运行存储命令返回 0 表示本次调用已完成。对于 `submit`、`adopt` 或 `recover`，须再读 `receipt.status` 区分业务成功和明确失败。返回 1 表示结果仍未决，可显式查单；`pending` 返回 1 表示列出了未决写入。返回 3 表示归属、版本或内容冲突，先读取当前记录。返回 2 表示命令参数、绑定或配置等错误，按输出原因处理。

@@ -235,7 +235,7 @@ def snapshot(repo, exclude=None):
     if exclude:
         rel = os.path.relpath(os.path.realpath(exclude), root)
         if rel == ".":
-            paths.extend([":(exclude,literal)acceptance.json", ":(exclude,literal)evidence"])
+            paths.extend([":(exclude,literal)acceptance.json", ":(exclude,literal)evidence", ":(exclude,literal)STATE.md"])
         elif rel != ".." and not rel.startswith(".." + os.sep):
             paths.append(":(exclude,literal)" + rel)
     # 用同一排除规则判断已跟踪改动、未跟踪内容和 dirty，记录不会改变自身的快照。

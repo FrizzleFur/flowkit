@@ -172,6 +172,8 @@ Stage -1 经验召回 → Stage 0 前置检查 → Stage 0.5 目标契约 → St
 | `mandate.py` | 从 Goal Contract 生成 Mandate 块（含一票否决项） | 组装外派 prompt (SKILL.md:L373; references/skill-routing.md:L53-56) |
 | `check_test_diff.py` | 检测测试断言被削弱 | Stage 5 存在测试改动时 (SKILL.md:L411) |
 | `dream_audit.py` | 对 auto-skill 知识库做只读体检 | 经验沉淀时 (references/distillation.md:L46-49) |
+| `flow_task.py` | 共用开工、收尾及程序写回交接 | [共享任务入口](references/task-lifecycle.md) |
+| `claude_flow.py` | 使用本次会话的临时设置启动 Claude Code Stop | [共享任务入口](references/task-lifecycle.md) |
 | `run_store.py` | 领取子任务，按本单登记与发送，断线查回执，列出未决写入，补登记绕过登记的写入，并对重复交付去重 | [任务领取与断线恢复](references/run-recovery.md) |
 | `run_journal.py` | 在同一 SQLite 写事务中核对任务归属、当前版本、写入意图和终局记录 | 由运行存储与验收链读取 |
 | `stage5_gate.py` | 将本任务绑定到 Stop、显式命令或 CI，核对最新验收并只准入一次修复 | [宿主策略与命令](references/stage5-host.md) |

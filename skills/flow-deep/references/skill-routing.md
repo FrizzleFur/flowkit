@@ -68,7 +68,7 @@
 
 越界即交回：超出 Mandate 范围、或与约束冲突时，agent 以 `BLOCKED` 回报，不自行扩大范围。
 紧凑回报与落盘指针（借鉴 DeepSeek Super Agent 摘要限长 + read pointer）：回报首行状态后的正文控制在 **300 字以内**（只写结论、改动/发现要点、验证摘要与证据文件路径）；长日志、完整 diff、大表或整篇调研原文落盘到 `.plan/` 独立文件并附路径指针，不直接灌回主会话上下文。
-主 agent 每次收到回报，先更新 STATE.md 的 `Latest return`，再按 `references/context-management.md` 的「Waiting on 推导规则」改 `Waiting on`。
+使用共享任务入口时，主 agent 收到回报后查看运行记录，运行 `flow_task.py checkpoint` 写回进度。人工需说明的阻塞写在程序区块外。旧任务沿用 `references/context-management.md` 的「Waiting on 推导规则」。
 
 > 状态集与处理方式取自 superpowers:subagent-driven-development 的 Handling Implementer Status（四种状态）。
 

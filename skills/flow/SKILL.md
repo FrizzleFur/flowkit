@@ -374,6 +374,8 @@ Plan 质量:                          superpowers 技能:
 
 ### Stage 4: 并发执行
 
+有已确认必验项表或外部写入时，先按 `references/agent-dispatch.md` 完成程序开工，再分派或串行施工。
+
 **调用**: `/multi-agent` 技能（可选注入 superpowers 技能指令）
 
 **行为**:
@@ -415,7 +417,7 @@ Stage 4 完成后执行三层清理: 即时清理（Agent completed → shutdown
 
 **调用**: `superpowers:verification-before-completion`（通过 Skill tool 加载完整技能）
 
-> 见 `references/stage5-verification.md`。有已确认的必验项表时按共享宿主策略取证与判定；绑定后只由选定入口准入修复，5.5/5.7 不再独立续跑。
+> 见 `references/stage5-verification.md`。已开工的任务运行共享收尾命令写回交接；只有绑定入口能准入修复。
 
 **铁律**: No completion claims without fresh verification evidence. 禁止 "should work"、"probably"。
 
