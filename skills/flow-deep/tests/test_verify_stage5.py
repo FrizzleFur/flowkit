@@ -1,4 +1,5 @@
 """Stage 5 影子验收。命令行用临时 Git 仓和本地回执验证，无须联网。"""
+import contextlib
 import importlib.util
 import json
 from pathlib import Path
@@ -13,6 +14,9 @@ SCRIPT = SKILL / "scripts" / "verify_stage5.py"
 SPEC = importlib.util.spec_from_file_location("verify_stage5", SCRIPT)
 verifier = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verifier)
+sys.path.insert(0, str(SCRIPT.parent))
+import run_journal as journal  # noqa: E402
+import stage5_gate as gate  # noqa: E402
 
 HEADER = "| 编号 | 成功标准 | 类型 | 必验 | 检查内容 | 验收人 |"
 RULE = "|---|---|---|---|---|---|"
@@ -53,8 +57,9 @@ class ContractTest(unittest.TestCase):
     def test_each_external_observation_must_match_the_current_scope_and_order(self):
         checks = verifier.parse_checks(contract([EXTERNAL], ["SC3 收单"]))[0]
         scope = dict(runId="task", contractRevision="spec", snapshot="commit", environment="test")
+        # journalRevision 是回执登记在运行存储里的凭据；没有它，外部项的通过回执不采信。
         current = dict(scope, checkId="C3", operationId="this-report", outcome="pass",
-                       reference="receipt-1", recordedAt="T1")
+                       reference="receipt-1", recordedAt="T1", journalRevision=1)
         old_order = dict(current, operationId="last-report", outcome="fail")
         all_records = [current, old_order]
         for key in scope:
@@ -63,6 +68,8 @@ class ContractTest(unittest.TestCase):
                 self.assertEqual(verifier.evaluate(checks, scope, [stale])[0]["status"], "missing")
             all_records.append(stale)
         self.assertEqual(verifier.evaluate(checks, scope, [old_order])[0]["status"], "missing")
+        unregistered = {key: value for key, value in current.items() if key != "journalRevision"}
+        self.assertEqual(verifier.evaluate(checks, scope, [unregistered])[0]["status"], "missing")
         self.assertEqual(verifier.evaluate(checks, scope, all_records)[0]["status"], "pass")
         all_records.append(dict(current, outcome="fail", reference="receipt-2"))
         self.assertEqual(verifier.evaluate(checks, scope, all_records)[0]["status"], "conflict")
@@ -111,6 +118,24 @@ class VerifierCliTest(unittest.TestCase):
     def confirm(self, *args, who="产品负责人"):
         return self.cli("confirm", "C2", "--by", who, "--quote", "已核对", *args)
 
+    def register(self, operation="this-report", reference="service:receipt-1", status="pass"):
+        """经运行存储登记本单外部写入并保存回执（不走网络）。作用域取当前契约、快照和默认任务号。"""
+        record = verifier.load_record(self.record)
+        if not self.record.exists():  # 记录还没建时先落盘，默认任务号才不会被下一次读取重新生成。
+            verifier.save_record(self.record, record)
+        run = record["default_run_id"]
+        _, text = verifier.find_contract(self.plan)
+        scope = dict(runId=run, environment=verifier.environment(None),
+                     contractRevision=verifier.contract_revision(text),
+                     snapshot=verifier.snapshot(str(self.repo), self.plan)["id"])
+        with contextlib.closing(gate.connect(self.repo, create=True)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            journal.ensure_schema(db)
+            journal.claim(db, run, "delivery", "tester", str(self.repo), 0)
+            journal.start(db, run, "delivery", "tester", str(self.repo), 1, scope, "C3", operation,
+                          "https://receiver.test/orders", "a" * 64)
+            journal.resolve(db, run, operation, dict(operationId=operation, status=status, reference=reference))
+
     def data(self):
         return json.loads(self.record.read_text(encoding="utf-8"))
 
@@ -134,6 +159,7 @@ class VerifierCliTest(unittest.TestCase):
         self.receipt()
         self.cli("check")
         self.confirm()
+        self.register()
         self.decision(status="DONE", action="finish", reason="all-checks-passed")
         self.assertEqual([c["id"] for c in self.last()["checks"]], ["C1", "C2", "C3"])
         digest = verifier.contract_revision(filled)
@@ -231,16 +257,16 @@ class VerifierCliTest(unittest.TestCase):
 
     def test_baseline_and_verdict_attach_to_current_check_with_original_output(self):
         self.write_contract(COMMAND, EXTERNAL)
-        self.receipt()
         self.cli("baseline")
         original = self.data()["baseline"]
         (self.repo / "ready.txt").touch()
+        self.register()  # 施工后登记本单写入。基线时尚无回执，所以 C3 是「未测基线」。
         self.cli("baseline")
         self.assertEqual(self.data()["baseline"], original)
         self.cli("run")
         run = self.last()
         trend = {item["id"]: item["baseline_trend"] for item in run["checks"]}
-        self.assertEqual(trend, {"C1": "转绿", "C3": "回归守卫"})
+        self.assertEqual(trend, {"C1": "转绿", "C3": "未测基线"})
         self.assertEqual(run["mode"], "shadow")
         logs = [p.read_text(encoding="utf-8") for p in (self.plan / "evidence").iterdir() if p.is_file()]
         self.assertTrue(any("test -f ready.txt" in log and "\ncommand-proof" in log for log in logs))
@@ -306,8 +332,30 @@ class VerifierCliTest(unittest.TestCase):
         self.receipt()
         self.cli("run", code=1)  # 只读查询拿到本单回执，本轮其余项仍待核。
         self.assertFalse((self.plan / "work-calls").exists())
+        self.register()
         self.decision(status="DONE", action="finish", reason="all-checks-passed")
         self.assertEqual((self.plan / "work-calls").read_text().splitlines(), ["called"])
+
+    def test_receipt_without_registration_is_refused_until_the_write_is_registered(self):
+        self.write_contract(EXTERNAL)
+        self.receipt()
+        output = self.decision(status="PARTIAL", action="finish", reason="missing-evidence")
+        self.assertIn("没有登记", output)
+        self.assertEqual(self.last()["checks"][0]["status"], "missing")
+        observed = self.last()["evidence"][0]
+        # 回执原样留档（提交入口据此拒绝重发），只是不采信为通过。
+        self.assertEqual((observed["outcome"], observed["receiptReference"]), ("pass", "service:receipt-1"))
+        self.assertNotIn("journalRevision", observed)
+        self.register()
+        self.decision(status="DONE", action="finish", reason="all-checks-passed")
+
+    def test_registered_receipt_at_baseline_is_a_regression_guard(self):
+        self.write_contract(EXTERNAL)
+        self.register()
+        self.cli("baseline")
+        self.cli("run")
+        self.assertEqual(self.last()["checks"][0]["baseline_trend"], "回归守卫")
+        self.assertEqual(self.last()["decision"]["status"], "DONE")
 
     def test_unknown_first_seen_at_baseline_still_blocks_after_query_failure(self):
         side_effect = COMMAND.replace("test -f ready.txt && echo command-proof", "echo called >> .plan/work-calls")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claim a task, persist a write before its single POST, and recover by GET or local receipt."""
+"""Claim a task, persist a write before its single POST, recover by GET or local receipt, list unresolved writes."""
 import argparse
 import contextlib
 import hashlib
@@ -7,6 +7,7 @@ import http.client
 import ipaddress
 import json
 import math
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -130,7 +131,36 @@ def transaction(repo):
         yield db
 
 
+def pending(repo, everything):
+    """列出未决写入，不产生外部请求：运行存储里没有回执的意图，加上验收记录里仍未核实的操作号。"""
+    try:
+        top = gate.git_path(repo, "--show-toplevel")
+        db = gate.connect(top)
+    except ValueError:  # 没有 Git 元数据就没有运行存储。
+        return {"worktree": str(repo), "pending": [], "note": "没有 Git 元数据，未发现运行存储"}
+    worktree = os.path.realpath(str(top))
+    items = []
+    if db is not None:
+        with contextlib.closing(db):
+            for a in journal.unresolved(db):
+                if everything or a["worktree"] == worktree:
+                    keys = ("run_id", "task_id", "item_id", "op_id", "service", "environment", "revision", "last_error")
+                    items.append(dict({k: a[k] for k in keys}, source="journal"))
+            for task in db.execute("SELECT run_id,environment,plan FROM tasks WHERE closed=0 ORDER BY run_id").fetchall():
+                plan = Path(task["plan"]).resolve()
+                if not everything and str(plan) != worktree and not str(plan).startswith(worktree + os.sep):
+                    continue
+                record = verifier.load_record(plan / "acceptance.json")
+                settled = {a["op_id"] for a in journal.actions_for_run(db, task["run_id"])
+                           if a["receipt"] is not None and a["scope"]["environment"] == task["environment"]}
+                for op in sorted(verifier.unfinished_writes(record, {"runId": task["run_id"], "environment": task["environment"]}) - settled):
+                    items.append({"run_id": task["run_id"], "op_id": op, "environment": task["environment"], "source": "record"})
+    return {"worktree": worktree, "pending": items}
+
+
 def execute(args):
+    if args.command == "pending":
+        return pending(Path(args.repo).resolve(), args.all)
     repo = gate.git_path(Path(args.repo).resolve(), "--show-toplevel")
     run = args.run_id
     command = args.command
@@ -139,22 +169,26 @@ def execute(args):
         binding = db.execute("SELECT * FROM tasks WHERE run_id=?", (run,)).fetchone()
         if binding is None:
             raise ValueError("未找到已绑定的运行")
-        if command in ("claim", "submit", "finish") and (binding["cancelled"] or binding["closed"]):
+        if command in ("claim", "submit", "adopt", "finish") and (binding["cancelled"] or binding["closed"]):
             raise ValueError("本次运行已取消或关闭")
         if command == "claim":
             return journal.claim(db, run, args.task, args.worker, str(repo), args.revision)
         if command == "finish":
             return journal.finish(db, run, args.task, args.worker, str(repo), args.event,
                                   args.revision, object_file(args.result))
-        if command == "submit":
+        if command in ("submit", "adopt"):
             service = endpoint(args.service)
             doc = object_file(args.payload)
             scope = check_scope(binding, repo, args.item, doc)
             payload = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-            check_prior_writes(db, binding, scope, doc["operationId"])
-            record = journal.start(db, run, args.task, args.worker, str(repo), args.revision, scope,
-                                   args.item, doc["operationId"], service, hashlib.sha256(payload).hexdigest())
-            if not record["should_submit"]:
+            # adopt 只查不发。旧记录里已有本单终局回执，正是要补登记的情形，不能据此拒绝。
+            if command == "submit":
+                check_prior_writes(db, binding, scope, doc["operationId"])
+            register = journal.start if command == "submit" else journal.adopt
+            record = register(db, run, args.task, args.worker, str(repo), args.revision, scope,
+                              args.item, doc["operationId"], service, hashlib.sha256(payload).hexdigest())
+            # adopt 从不许可发送，是否还要查单只看本地有没有回执。
+            if (command == "submit" and not record["should_submit"]) or record["receipt"]:
                 return dict(record, source="stored" if record["receipt"] else "journal", pending=record["receipt"] is None)
         else:
             record = (journal.task_state(db, run, args.task) if getattr(args, "task", None)
@@ -190,20 +224,23 @@ def timeout_seconds(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     verbs = parser.add_subparsers(dest="command", required=True)
-    for name in ("claim", "submit", "recover", "status", "finish", "hook-error"):
+    for name in ("claim", "submit", "adopt", "recover", "status", "finish", "hook-error", "pending"):
         cmd = verbs.add_parser(name)
         cmd.add_argument("--repo", default=".")
-        cmd.add_argument("--run-id", required=True)
-        if name in ("claim", "submit", "finish"):
+        if name != "pending":
+            cmd.add_argument("--run-id", required=True)
+        if name in ("claim", "submit", "adopt", "finish"):
             cmd.add_argument("--task", required=True)
             cmd.add_argument("--worker", required=True)
             cmd.add_argument("--revision", type=int, required=True)
-        if name == "submit":
+        if name in ("submit", "adopt"):
             cmd.add_argument("--item", required=True)
             cmd.add_argument("--service", required=True)
             cmd.add_argument("--payload", type=Path, required=True)
-        if name in ("submit", "recover"):
+        if name in ("submit", "adopt", "recover"):
             cmd.add_argument("--timeout", type=timeout_seconds, default=10)
+        if name == "pending":
+            cmd.add_argument("--all", action="store_true", help="连同同一仓库其他工作树的未决写入")
         if name in ("recover", "hook-error"):
             cmd.add_argument("--operation", required=True)
         if name == "hook-error":

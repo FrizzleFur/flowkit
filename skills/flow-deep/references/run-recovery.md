@@ -31,6 +31,12 @@ store submit --task delivery --worker worker-a --revision 1 --item C3 \
 
 ## 写后断线与两次恢复
 
+新会话接手时先列出未决写入，不必先知道运行号和操作号。下面的命令只读本地记录，不产生外部请求；返回 0 表示没有未决写入，返回 1 时逐条按后面的步骤查单。同一仓库其他工作树的未决写入加 `--all` 才列出。
+
+```sh
+python3 -I -B "$SKILL_ROOT/scripts/run_store.py" pending --repo "$ROOT"
+```
+
 假设接收方已经收单，但本机在保存响应前断开。新会话回到原工作树，使用同一运行号和操作号。
 
 ```sh
@@ -57,6 +63,19 @@ store hook-error --operation op-51 --reason timeout
 store recover --operation op-51
 ```
 
+## 有回执但没有登记
+
+写入没有经过 `submit`（例如执行者直接用 curl 提交）时，运行存储里没有这次写入。契约命令查到了本单回执也不算通过：复验把该项记为未验并注明「有回执但没有登记」，宿主判定不会是 DONE。
+
+此时不要重发。接收方已有本单，再发一次就是重复上报；验收记录里已有本单回执时，`submit` 同样拒绝。确认接收方确有本单之后，用与 `submit` 相同的参数运行 `adopt` 补登记。它保存同样的意图并留下补记标记，然后只发一次 GET 查本单，不发 POST。任务尚未绑定时先按[宿主策略](stage5-host.md)绑定并领取。
+
+```sh
+store adopt --task delivery --worker worker-a --revision "$REVISION" --item C3 \
+  --service "$SERVICE" --payload "$PLAN/request.json"
+```
+
+查询失败时本单保持未决，之后用 `recover` 继续查同一单。补登记的回执在复验表里显示为「事后补登记的本单回执」。意图里的代码快照登记后不能再改：补登记之后又改了受检代码，回执就对不上当前快照，须由业务另行决定。
+
 ## 交付子任务并验收
 
 取得终局回执后读子任务的最新版本。例中若依次完成首次领取、一次写入意图和一份终局回执，版本应为 3。将 `REVISION` 设为实际读到的值。`--result` 指向子任务的 JSON 产物说明，投递同一结果时沿用原事件号和原内容。
@@ -72,4 +91,4 @@ python3 -I -B "$SKILL_ROOT/scripts/stage5_gate.py" inspect --repo "$ROOT" --run-
 
 首次交付返回 `applied=true` 并推进一次版本。相同事件和内容重复投递返回 `applied=false`。旧版本、其他执行者、其他工作树或不同内容发生冲突时先重读，已有结果受保护。有未决写入时须先恢复。业务能否完成由 Stage 5 逐项复验和宿主判定；例中一次 `finish` 只记录一个子任务的交付。
 
-运行存储命令返回 0 表示本次调用已完成。对于 `submit` 或 `recover`，须再读 `receipt.status` 区分业务成功和明确失败。返回 1 表示结果仍未决，可显式查单。返回 3 表示归属、版本或内容冲突，先读取当前记录。返回 2 表示命令参数、绑定或配置等错误，按输出原因处理。
+运行存储命令返回 0 表示本次调用已完成。对于 `submit`、`adopt` 或 `recover`，须再读 `receipt.status` 区分业务成功和明确失败。返回 1 表示结果仍未决，可显式查单；`pending` 返回 1 表示列出了未决写入。返回 3 表示归属、版本或内容冲突，先读取当前记录。返回 2 表示命令参数、绑定或配置等错误，按输出原因处理。

@@ -1,6 +1,7 @@
 """Transactional task and operation records, including replay and independent connections."""
 import concurrent.futures
 import importlib.util
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -9,6 +10,18 @@ import unittest
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_journal.py"
+SERVICE = "https://receiver.test/records"
+# 补记标记（adopted 列）加入之前的表结构，用来验证旧库的读取与升级。
+LEGACY = """CREATE TABLE journal_tasks (
+    run_id TEXT NOT NULL, task_id TEXT NOT NULL, worker TEXT NOT NULL, worktree TEXT NOT NULL,
+    revision INTEGER NOT NULL, status TEXT NOT NULL, event_id TEXT, result_json TEXT,
+    PRIMARY KEY (run_id, task_id), UNIQUE (run_id, event_id));
+CREATE TABLE journal_actions (
+    run_id TEXT NOT NULL, task_id TEXT NOT NULL, item_id TEXT NOT NULL, op_id TEXT NOT NULL,
+    service TEXT NOT NULL, environment TEXT NOT NULL, payload_hash TEXT NOT NULL,
+    scope_json TEXT NOT NULL, receipt_json TEXT, last_error TEXT, revision INTEGER NOT NULL,
+    PRIMARY KEY (run_id, op_id), UNIQUE (environment, service, op_id),
+    FOREIGN KEY (run_id, task_id) REFERENCES journal_tasks (run_id, task_id))"""
 
 
 class JournalTest(unittest.TestCase):
@@ -214,3 +227,58 @@ class JournalTest(unittest.TestCase):
                 self.assertIsNone(self.j.action(self.db, "r", other_op))
         self.assertEqual(self.j.task_state(self.db, "r", "t")["revision"], 2)
         self.assertTrue(self.start(revision=2, op="independent-op", item="C2")["should_submit"])
+
+    def test_adopt_records_the_bypass_and_never_permits_sending(self):
+        self.claim()
+        self.assertNotIn("adopted", self.start())
+        self.txn(self.j.resolve, "r", "op", self.receipt)
+        self.claim(task="late")
+        args = ("r", "late", "A", str(self.root), self.scope, "C1", "late-op", SERVICE, "b" * 64)
+        adopted = self.txn(self.j.adopt, *args[:4], 1, *args[4:])
+        self.assertFalse(adopted["should_submit"])
+        self.assertTrue(adopted["adopted"])
+        self.assertIsNone(adopted["receipt"])
+        replay = self.txn(self.j.start, *args[:4], 2, *args[4:])
+        self.assertFalse(replay["should_submit"])
+        self.assertTrue(replay["adopted"])
+        with self.assertRaises(self.j.Conflict):  # 补登记同样绑定不可变的请求摘要。
+            self.txn(self.j.adopt, *args[:4], 2, *args[4:-1], "c" * 64)
+        self.txn(self.j.resolve, "r", "late-op", dict(self.receipt, operationId="late-op"))
+        self.assertTrue(self.j.action(self.db, "r", "late-op")["adopted"])
+        self.assertNotIn("adopted", self.j.action(self.db, "r", "op"))
+
+    def test_unresolved_lists_every_pending_write_across_runs(self):
+        self.assertEqual(self.j.unresolved(self.db), [])
+        self.claim()
+        self.start()
+        self.claim(run="r2", task="other")
+        self.txn(self.j.start, "r2", "other", "A", str(self.root), 1, dict(self.scope, runId="r2"),
+                 "C1", "op-2", SERVICE, "b" * 64)
+        self.assertEqual(sorted(a["op_id"] for a in self.j.unresolved(self.db)), ["op", "op-2"])
+        self.txn(self.j.resolve, "r", "op", self.receipt)
+        self.assertEqual([a["op_id"] for a in self.j.unresolved(self.db)], ["op-2"])
+
+    def test_store_written_before_the_marker_is_readable_then_upgraded_transactionally(self):
+        old = sqlite3.connect(":memory:")
+        self.addCleanup(old.close)
+        old.row_factory = sqlite3.Row
+        old.executescript(LEGACY)
+        old.execute("INSERT INTO journal_tasks VALUES ('r','t','A','/nowhere',2,'claimed',NULL,NULL)")
+        old.execute("INSERT INTO journal_actions VALUES "
+                    "('r','t','C1','op',?,'pre','a',?,NULL,NULL,2)", (SERVICE, json.dumps(self.scope)))
+        old.commit()
+        before = self.j.action(old, "r", "op")
+        self.assertNotIn("adopted", before)  # 补列之前就能读，记录的形状不变。
+        def columns():
+            return {row[1] for row in old.execute("PRAGMA table_info(journal_actions)")}
+
+        old.execute("BEGIN IMMEDIATE")
+        self.j.ensure_schema(old)
+        self.assertIn("adopted", columns())
+        old.rollback()
+        self.assertNotIn("adopted", columns())  # 补列与调用方的写事务同进同退。
+        old.execute("BEGIN IMMEDIATE")
+        self.j.ensure_schema(old)
+        old.commit()
+        self.assertEqual(self.j.action(old, "r", "op"), before)
+        self.assertEqual(self.j.unresolved(old)[0]["op_id"], "op")

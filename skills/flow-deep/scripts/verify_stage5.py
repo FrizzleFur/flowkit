@@ -382,7 +382,13 @@ def collect(check, scope, args, check_id, actions, worktree):
     require_journal_current(args.repo, scope, actions)
     related = related_actions(check, actions)
     if not related:
-        return observe(check, scope, args.repo, args.plan, check_id, args.timeout)
+        record, note = observe(check, scope, args.repo, args.plan, check_id, args.timeout)
+        if (check["mode"] == "external" and record["outcome"] == "pass"
+                and record.get("operationId") == check["operation_id"]):
+            # 回执原样留档（提交入口据此拒绝重发），但运行存储里没有这次写入，不采信为通过。
+            note = ("有回执但没有登记：这次写入没有经过 run_store.py，不采信为通过。"
+                    "不要重发；按 run-recovery.md 用 adopt 补登记后复验")
+        return record, note
     source = matching_action(check, scope, worktree, related)
     record = dict(scope, checkId=check["id"], source="external", recordedAt=now(), exitCode=None,
                   timedOut=False, durationMs=0, reference=None, outcome="missing")
@@ -401,6 +407,9 @@ def collect(check, scope, args, check_id, actions, worktree):
     record.update(outcome=receipt["status"], operationId=receipt["operationId"],
                   receiptReference=receipt["reference"], journalRevision=source["revision"],
                   reference=os.path.relpath(path, Path(args.plan).resolve().parent))
+    if source.get("adopted"):
+        record["adopted"] = True
+        return record, "事后补登记的本单回执：" + receipt["reference"]
     return record, "已保存的本单回执：" + receipt["reference"]
 
 
@@ -453,7 +462,9 @@ def evaluate(required_checks, scope, observations):
         match = [r for r in current if r["checkId"] == check["id"]]
         if check["mode"] == "external":
             match = [r for r in match if r.get("operationId") == check["operation_id"]]
-        outcomes = sorted({r["outcome"] for r in match if r.get("outcome") in ("pass", "fail", "unknown")})
+        # 外部项只采信运行存储里登记过的回执（带 journalRevision）；直接查到的回执可能来自绕过登记的写入。
+        outcomes = sorted({r["outcome"] for r in match if r.get("outcome") in ("pass", "fail", "unknown")
+                           and (check["mode"] != "external" or r["outcome"] != "pass" or "journalRevision" in r)})
         out.append({"checkId": check["id"], "status": outcomes[0] if len(outcomes) == 1 else ("conflict" if outcomes else "missing")})
     return out
 

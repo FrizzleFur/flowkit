@@ -215,7 +215,7 @@ Plan 质量:                          superpowers 技能:
 
 1. **解析参数**: 从用户输入中提取 `--` 参数和任务表述
 2. **能力检测**: 检查 `~/.claude/skills/auto-iterate/SKILL.md` 是否存在，标记 `iterate_available: true/false`（影响 Stage 5.5 使用完整模式还是降级模式）
-3. **确认任务**: 向用户展示解析结果，确认任务范围和参数配置
+3. **确认任务**: 向用户展示解析结果，确认任务范围和参数配置。**中断后续跑**: 上次任务含外部写入时，先跑同级 `flow-deep/scripts/run_store.py pending --repo .`；查到未决写入，按 `flow-deep/references/run-recovery.md` 只查单，不重发
 
 ```
 /flow --think --plan-dir docs/plan 重构支付系统，支持多币种

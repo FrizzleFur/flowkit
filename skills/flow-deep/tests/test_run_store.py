@@ -1,6 +1,8 @@
 """Exercise the public transport against a receiver that counts every write."""
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import subprocess
 import threading
 import unittest
 
@@ -117,3 +119,63 @@ class TransportTests(unittest.TestCase):
         self.cmd(VERIFY, "baseline", self.plan, "--repo", self.root, "--env", "fixture", "--run-id", "task")
         self.assertIn("终局回执", self.submit(rc=2)["error"])
         self.assertEqual(self.host.requests, [])
+
+    def adopt(self, rc=0):
+        return self.store("adopt", "--task", "assignment", "--worker", "A", "--revision", 1,
+                          "--item", "C3", "--service", self.url, "--payload", self.payload, rc=rc)
+
+    def listed(self, *flags, rc=0):
+        return json.loads(self.cmd(STORE, "pending", "--repo", self.root, *flags, ok=(rc,)).stdout)
+
+    def gate_status(self, *options):
+        p = self.cmd(GATE, "apply", "--run-id", "task", ok=(0, 1, 2))
+        return json.loads(p.stdout) if p.stdout else {"stderr": p.stderr}
+
+    def test_receipt_without_registration_is_not_done_until_adopted_without_posting(self):
+        self.prepare()
+        (self.plan / "receipt").write_text(json.dumps(self.host.receipt))
+        self.cmd(VERIFY, "run", self.plan, "--repo", self.root, "--env", "fixture", "--run-id", "task", ok=(1,))
+        self.assertEqual(self.gate_status()["reason"], "missing-evidence")
+        # 验收记录里已有本单终局回执：提交入口拒绝重发，补登记入口只查不发。
+        self.assertIn("终局回执", self.submit(rc=2)["error"])
+        adopted = self.adopt()
+        self.assertEqual((adopted["source"], adopted["should_submit"], adopted["adopted"]), ("lookup", False, True))
+        self.assertEqual(adopted["receipt"]["status"], "pass")
+        self.assertEqual([r[:2] for r in self.host.requests], [("GET", "/orders/report")])
+        self.assertFalse(self.submit()["should_submit"])
+        self.assertEqual([r[:2] for r in self.host.requests], [("GET", "/orders/report")])
+        self.assertEqual(self.store("status", "--operation", "report")["adopted"], True)
+        self.cmd(VERIFY, "run", self.plan, "--repo", self.root, "--env", "fixture", "--run-id", "task")
+        self.assertIn("事后补登记", (self.plan / "acceptance.json").read_text())
+        self.assertEqual(self.gate_status()["status"], "DONE")
+
+    def test_pending_lists_unresolved_writes_without_knowing_run_or_operation(self):
+        self.prepare()
+        self.assertEqual(self.listed()["pending"], [])
+        self.host.code = 404
+        self.assertTrue(self.submit(rc=1)["pending"])
+        listed = self.listed(rc=1)
+        self.assertEqual([(x["run_id"], x["op_id"], x["source"]) for x in listed["pending"]],
+                         [("task", "report", "journal")])
+        self.assertIn("404", listed["pending"][0]["last_error"])
+        other = Path(self.temp.name) / "worktree"
+        subprocess.run(["git", "worktree", "add", "-q", "--detach", str(other), "HEAD"], cwd=self.root, check=True)
+        self.assertEqual(json.loads(self.cmd(STORE, "pending", "--repo", other).stdout)["pending"], [])
+        self.assertEqual(len(json.loads(self.cmd(STORE, "pending", "--repo", other, "--all", ok=(1,)).stdout)["pending"]), 1)
+        self.host.code = 200
+        self.recover()
+        self.assertEqual(self.listed()["pending"], [])
+        self.assertEqual([r[0] for r in self.host.requests], ["POST", "GET"])
+
+    def test_pending_includes_writes_remembered_only_in_the_acceptance_record(self):
+        self.prepare()
+        self.cmd(VERIFY, "run", self.plan, "--repo", self.root, "--env", "fixture",
+                 "--run-id", "task", "--unknown-write", "C3", ok=(1,))
+        self.assertEqual(self.listed(rc=1)["pending"],
+                         [{"run_id": "task", "op_id": "report", "environment": "fixture", "source": "record"}])
+        self.assertEqual(self.host.requests, [])
+
+    def test_pending_outside_git_reports_nothing(self):
+        plain = Path(self.temp.name) / "plain"
+        plain.mkdir()
+        self.assertEqual(json.loads(self.cmd(STORE, "pending", "--repo", plain).stdout)["pending"], [])

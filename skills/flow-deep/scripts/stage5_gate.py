@@ -183,7 +183,8 @@ def policy_inputs(db, task, run, checks, attempts, actions):
         ref = detail.get("reference")
         has_log = bool(ref and (Path(task["plan"]).parent / ref).is_file())
         related = verifier.related_actions(item, actions)
-        proof = has_log and (not related or accepted_receipt(task, run, item, related, ref))
+        # 外部项只认运行存储里登记的本单回执；只凭查到的回执和证据日志不能算过。
+        proof = has_log and (item["mode"] != "external" or accepted_receipt(task, run, item, related, ref))
         passed.append(statuses.get(cid) == "pass" and proof)
         if item["mode"] == "external" and (statuses.get(cid) == "missing" or not has_log):
             missing.add(cid)

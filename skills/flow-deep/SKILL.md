@@ -121,7 +121,7 @@ STATE.md 活记忆（< 80 行）维护在 `.plan/STATE.md`，模板和恢复协�
 3. **恢复检查（双源）**: 检查 `--plan-dir` (默认 `.plan`；多 feature 项目用 `.plan-feat-<name>/`) 下是否存在 `STATE.md`，**并同查仓根 `HANDOFF.md`**（若在）:
    - **多 feature 检测**: 若项目根有多个 `.plan-feat-*/` 目录，询问用户本次属于哪个 feature，用对应目录作为 `--plan-dir`（参见 planning-with-files 的 Plan Directory Strategy；feature 名来源：用户指定 > git 分支名 > 任务关键词）
    - 若存在 STATE.md → 读取 STATE.md **+ HANDOFF.md（若有：其中含诊断结论/修复命令/关键纪律/剩余队列，是交接的完整体，只读 STATE 会丢这些）**，向用户展示上次中断位置，询问"恢复上次进度"还是"重新开始"
-   - 若恢复 → 跳到 STATE.md 中记录的 `next_action` 对应的 Stage
+   - 若恢复 → 先跑 `python3 -I -B <本技能目录>/scripts/run_store.py pending --repo .` 查未决写入，有则按 `references/run-recovery.md` 只查单、不重发；再跳到 STATE.md 记录的 `next_action` 对应的 Stage
    - 若重新开始 → 备份旧 STATE.md 为 `STATE.md.bak`，继续正常流程
 4. **确认任务**: 向用户展示解析结果，确认任务范围、复杂度判断和参数配置
 5. **迭代轮轻量档位**: 同一任务的后续迭代轮经用户明确指令授权后可豁免 Stage 2 全开 / 3.5 / 3.6，但**三件必备不可省**——见 `references/context-management.md` 的「迭代轮轻量档位」

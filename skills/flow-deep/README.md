@@ -149,7 +149,7 @@ Stage -1 经验召回 → Stage 0 前置检查 → Stage 0.5 目标契约 → St
 - **Goal Contract（Stage 0.5）**：执行前先立契约，六个必备字段（Objective / Success Criteria / Constraints / Non-goals / Verification Plan / Execution Strategy）见 `references/goal-contract.md` 的「目标契约必须包含」(references/goal-contract.md:L85)；高风险任务建议另列 Critical Errors，即一票否决项 (references/goal-contract.md:L30-31)；进入 Stage 4 之后修改 Success Criteria、评分口径或验证命令必须留痕，并在验证表附修改前后对比 (references/goal-contract.md:L37-42)。Stage 5 逐条对照 Success Criteria 输出证据表 (SKILL.md:L413-417)，防止「高效执行但偏离目标」。
 - **Mandate 与回报四态（Stage 4）**：外派 prompt 不手写约束，按「技能加载指令 → Mandate 块 → 本任务说明 → 回报协议」四段组装；Mandate 块用 `scripts/mandate.py` 从 Goal Contract 生成，一票否决项随块下发，agent 违反任一条直接回报 `BLOCKED` (references/skill-routing.md:L52-56; references/goal-contract.md:L41)。回报首行必须是 `DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED` 四种状态之一，正文控制在 300 字以内，长内容落盘并附路径指针 (references/skill-routing.md:L58-68)。
 - **分发前置自检（Stage 4）**：派发会写文件的 agent 之前先做「写入作用域扫描」与「权限模式确认」两项自检，未处理不派发，避免后台 subagent 卡在权限确认上无人察觉 (SKILL.md:L364-366; references/stage4-dispatch.md:L11-18)。同一条消息并发 agent 默认不超过 3，超限防 429 / 1302 (SKILL.md:L349; references/stage4-dispatch.md:L9)。
-- **STATE.md 活记忆**：小于 80 行的 `.plan/STATE.md` 记录当前 Stage 与下一步，会话中断后可恢复到指定 Stage (SKILL.md:L108, L121-125)；`Waiting on` 由最新回报状态推导，写完用 `scripts/check_state.py` 机检 (SKILL.md:L108)。恢复检查是双源的——同查仓根 `HANDOFF.md`，交接里的诊断结论、修复命令与剩余队列只在 HANDOFF.md 里 (SKILL.md:L121-123)。
+- **STATE.md 活记忆**：小于 80 行的 `.plan/STATE.md` 记录当前 Stage 与下一步，会话中断后可恢复到指定 Stage (SKILL.md:L108, L121-125)；恢复前先跑 `scripts/run_store.py pending` 查未决写入，有则只查单、不重发 (SKILL.md:L124)；`Waiting on` 由最新回报状态推导，写完用 `scripts/check_state.py` 机检 (SKILL.md:L108)。恢复检查是双源的——同查仓根 `HANDOFF.md`，交接里的诊断结论、修复命令与剩余队列只在 HANDOFF.md 里 (SKILL.md:L121-123)。
 - **交接即续接（Handoff Relay）**：「保存并交接」在 HANDOFF.md 落盘之后追加一问「立即开新会话续接？」，用户选「是」才开新会话；无 tmux 时打印等价命令让用户自贴，`--no-relay` 禁用 (SKILL.md:L106; references/context-management.md:L255)。
 - **Context Guard**：脚本实测上下文占用百分比（模型无法自感占用），每个 Stage / Phase 完成点运行；超过 70% 弹窗三选（保存并继续 / 保存并交接 / 跳过），任意时刻超过 85% 建议 `/compact` (SKILL.md:L99-106; references/context-management.md:L495-501)。另有机械化护栏：注册了 UserPromptSubmit hook（`scripts/context_guard_hook.py`）时每次用户输入自动检测并超阈值预警；窗口来自模型名推断（`needs_calibration=true`）时百分比为猜测值，以状态栏为准校准 (SKILL.md:L102; references/context-management.md:L503)。
 - **环境降级协议**：无交互通道（子代理 / headless / 无人值守 Ralph）或依赖缺失时，原本需要询问的决策点统一三步降级——取推荐默认值继续、findings.md 偏离留痕、Stage 3 确认点汇呈报，不各自发明 (SKILL.md:L112; references/degraded-environment.md:L5-13)。
@@ -172,7 +172,7 @@ Stage -1 经验召回 → Stage 0 前置检查 → Stage 0.5 目标契约 → St
 | `mandate.py` | 从 Goal Contract 生成 Mandate 块（含一票否决项） | 组装外派 prompt (SKILL.md:L373; references/skill-routing.md:L53-56) |
 | `check_test_diff.py` | 检测测试断言被削弱 | Stage 5 存在测试改动时 (SKILL.md:L411) |
 | `dream_audit.py` | 对 auto-skill 知识库做只读体检 | 经验沉淀时 (references/distillation.md:L46-49) |
-| `run_store.py` | 领取子任务，按本单登记与发送，断线查回执，并对重复交付去重 | [任务领取与断线恢复](references/run-recovery.md) |
+| `run_store.py` | 领取子任务，按本单登记与发送，断线查回执，列出未决写入，补登记绕过登记的写入，并对重复交付去重 | [任务领取与断线恢复](references/run-recovery.md) |
 | `run_journal.py` | 在同一 SQLite 写事务中核对任务归属、当前版本、写入意图和终局记录 | 由运行存储与验收链读取 |
 | `stage5_gate.py` | 将本任务绑定到 Stop、显式命令或 CI，核对最新验收并只准入一次修复 | [宿主策略与命令](references/stage5-host.md) |
 | `verify_stage5.py` | 按确认过的必验项核对命令、人工确认和本单回执，保存独立判定和原始证据。与 Stage 5 的模型证据表并排展示 | [影子验收与命令示例](references/stage5-acceptance.md) |

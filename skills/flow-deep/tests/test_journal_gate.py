@@ -33,7 +33,8 @@ class JournalGateTests(unittest.TestCase):
         self.bind()
         self.check()
         latest = self.latest()
-        self.assertEqual(latest["decision"]["status"], "DONE")
+        # 契约命令查到了本单回执，但运行存储里没有这次写入的登记：不算通过（2026-12-10 收紧）。
+        self.assertEqual((latest["decision"]["status"], latest["decision"]["reason"]), ("PARTIAL", "missing-evidence"))
         self.scope = latest["scope"]
 
     def latest(self):
@@ -52,6 +53,46 @@ class JournalGateTests(unittest.TestCase):
             journal.claim(db, "task", task, "worker", location, 0)
             journal.start(db, "task", task, "worker", location, 1, scope or self.scope, item, op,
                           "test-service", "fixture-hash")
+
+    def adopt(self):
+        with self.write() as db:
+            journal.claim(db, "task", "delivery", "worker", str(self.root), 0)
+            adopted = journal.adopt(db, "task", "delivery", "worker", str(self.root), 1, self.scope,
+                                    "C3", "report", "test-service", "fixture-hash")
+            self.assertFalse(adopted["should_submit"])
+            return journal.resolve(db, "task", "report", self.receipt)
+
+    def test_receipt_without_registration_is_not_done_until_it_is_adopted(self):
+        self.prepare()
+        current = self.latest()
+        self.assertEqual(next(r for r in current["checks"] if r["id"] == "C3")["status"], "missing")
+        self.assertIn("没有登记", current["details"]["C3"]["note"])
+        self.assertIn("不要重发", current["details"]["C3"]["note"])
+        observed = next(e for e in current["evidence"] if e["checkId"] == "C3")
+        # 查到的回执原样留档，提交入口据此拒绝重发；它没有登记，所以不算通过。
+        self.assertEqual(observed["outcome"], "pass")
+        self.assertNotIn("journalRevision", observed)
+        refused = self.gate("apply")
+        self.assertEqual((refused["status"], refused["action"], refused["reason"]),
+                         ("PARTIAL", "finish", "missing-evidence"))
+        self.assertFalse(refused["should_dispatch"])
+        # 旧版验收器留下的「通过」状态，闸门同样不认。
+        path = self.plan / "acceptance.json"
+        record = verifier.load_record(path)
+        next(r for r in record["runs"][-1]["checks"] if r["id"] == "C3")["status"] = "pass"
+        record["integrity"] = verifier.seal(record)
+        path.write_text(json.dumps(record), encoding="utf-8")
+        stale = self.gate("apply")
+        self.assertEqual((stale["status"], stale["reason"]), ("PARTIAL", "missing-evidence"))
+        self.assertFalse(stale["should_dispatch"])
+        # 补登记并查回本单之后才判完成，证据里留下补记标记。
+        self.assertTrue(self.adopt()["applied"])
+        self.check()
+        self.assertEqual(self.gate("apply")["status"], "DONE")
+        latest = self.latest()
+        self.assertTrue(next(e for e in latest["evidence"] if e["checkId"] == "C3")["adopted"])
+        self.assertIn("事后补登记", latest["details"]["C3"]["note"])
+        self.assertEqual(self.counts(), (2, 1))
 
     def resolve(self, status="pass", op="report"):
         with self.write() as db:

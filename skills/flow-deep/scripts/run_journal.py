@@ -19,8 +19,12 @@ def ensure_schema(db):
         run_id TEXT NOT NULL, task_id TEXT NOT NULL, item_id TEXT NOT NULL, op_id TEXT NOT NULL,
         service TEXT NOT NULL, environment TEXT NOT NULL, payload_hash TEXT NOT NULL,
         scope_json TEXT NOT NULL, receipt_json TEXT, last_error TEXT, revision INTEGER NOT NULL,
+        adopted INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (run_id, op_id), UNIQUE (environment, service, op_id),
         FOREIGN KEY (run_id, task_id) REFERENCES journal_tasks (run_id, task_id))''')
+    # 旧库没有补记标记这一列。读取旧库不依赖它；补列与调用方的写事务同进同退。
+    if "adopted" not in {row[1] for row in db.execute("PRAGMA table_info(journal_actions)")}:
+        db.execute("ALTER TABLE journal_actions ADD COLUMN adopted INTEGER NOT NULL DEFAULT 0")
 
 
 def _has_table(db, name):
@@ -66,6 +70,9 @@ _SELECT_ACTION = '''SELECT a.*, t.worker, t.worktree FROM journal_actions a
 
 def _unpack_action(row):
     record = dict(row)
+    # 只有事后补登记的记录带 adopted 键，其余记录的形状与补列之前一致。
+    if record.pop("adopted", 0):
+        record["adopted"] = True
     record["scope"] = json.loads(record.pop("scope_json"))
     receipt = record.pop("receipt_json")
     record["receipt"] = json.loads(receipt) if receipt is not None else None
@@ -83,6 +90,14 @@ def actions_for_run(db, run_id):
     if not _has_table(db, "journal_actions"):
         return []
     rows = db.execute(_SELECT_ACTION + " WHERE a.run_id=? ORDER BY a.task_id, a.op_id", (run_id,))
+    return [_unpack_action(row) for row in rows]
+
+
+def unresolved(db):
+    """所有运行里还没有终局回执的写入意图。恢复任务时不必先知道运行号或操作号。"""
+    if not _has_table(db, "journal_actions"):
+        return []
+    rows = db.execute(_SELECT_ACTION + " WHERE a.receipt_json IS NULL ORDER BY a.run_id, a.op_id")
     return [_unpack_action(row) for row in rows]
 
 
@@ -147,6 +162,15 @@ def start(db, run_id, task_id, worker, worktree, expected_revision, scope, item_
                (run_id, task_id, item_id, op_id, service, scope["environment"], payload_hash, _encode(scope), revision))
     db.execute("UPDATE journal_tasks SET revision=? WHERE run_id=? AND task_id=?", (revision, run_id, task_id))
     return dict(action(db, run_id, op_id), should_submit=True)
+
+
+def adopt(db, run_id, task_id, worker, worktree, expected_revision, scope, item_id, op_id, service, payload_hash):
+    """登记一笔未经登记就已发出的写入并留下补记标记。任何情况下都不给出许可发送。"""
+    record = start(db, run_id, task_id, worker, worktree, expected_revision, scope, item_id, op_id, service, payload_hash)
+    if not record["should_submit"]:
+        return dict(record, should_submit=False)
+    db.execute("UPDATE journal_actions SET adopted=1 WHERE run_id=? AND op_id=?", (run_id, op_id))
+    return dict(action(db, run_id, op_id), should_submit=False)
 
 
 def resolve(db, run_id, op_id, receipt):
